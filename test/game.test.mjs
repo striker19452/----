@@ -8,7 +8,7 @@ import {
 } from "../public/game.mjs";
 
 function forceBattleGame() {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     if (piece.side === SIDES.FELLOWSHIP) piece.location = "shire";
     if (piece.side === SIDES.SAURON) piece.location = "mordor";
@@ -22,11 +22,55 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   assert.equal(game.pieces.length, 18);
   assert.equal(game.hands.fellowship.length, 9);
   assert.equal(game.hands.sauron.length, 9);
   assert.equal(game.status, "playing");
+}
+
+{
+  const game = createGame();
+  assert.equal(game.status, "setup");
+  assert.equal(game.turn, SIDES.FELLOWSHIP);
+  const view = getPrivateView(game, SIDES.FELLOWSHIP);
+  assert.equal(view.hand.length, 0);
+  assert.equal(view.setup.own.ready, false);
+  assert.equal(view.pieces.find((piece) => piece.side === SIDES.SAURON).location, null);
+}
+
+{
+  const game = createGame();
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "setSpecialSelection", cards: ["shadowfax", "gwaihir"] }).ok, true);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "randomizeSetupPieces" }).ok, true);
+  const before = [...game.setup.fellowship.specialSelection];
+  assert.deepEqual(before, ["shadowfax", "gwaihir"]);
+  assert.equal(Object.keys(game.setup.fellowship.placements).length, 9);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "clearSetupPlacements" }).ok, true);
+  assert.deepEqual(game.setup.fellowship.specialSelection, before);
+  assert.equal(Object.keys(game.setup.fellowship.placements).length, 0);
+}
+
+{
+  const game = createGame();
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "placeSetupPiece", pieceId: frodo.id, regionId: "mordor" }).ok, false);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "placeSetupPiece", pieceId: frodo.id, regionId: "shire" }).ok, true);
+}
+
+{
+  const game = createGame();
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "setSpecialSelection", cards: ["shadowfax", "gwaihir"] }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "setSpecialSelection", cards: ["palantir", "recall"] }).ok, true);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "randomizeSetupPieces" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "randomizeSetupPieces" }).ok, true);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "readySetup" }).ok, true);
+  assert.equal(game.status, "setup");
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "readySetup" }).ok, true);
+  assert.equal(game.status, "playing");
+  assert.equal(game.turn, SIDES.SAURON);
+  assert.equal(game.specials.fellowship.available.includes("gwaihir"), true);
+  assert.equal(game.pieces.every((piece) => piece.location), true);
 }
 
 {
@@ -49,7 +93,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   const view = getPrivateView(game, SIDES.FELLOWSHIP);
   const hiddenEnemy = view.pieces.find((piece) => piece.side === SIDES.SAURON && piece.alive);
   const visibleFriend = view.pieces.find((piece) => piece.side === SIDES.FELLOWSHIP && piece.alive);
@@ -58,7 +102,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   const view = getPrivateView(game, SIDES.SAURON);
   let pieceId;
   let to;
@@ -87,7 +131,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   }
@@ -116,7 +160,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   }
@@ -130,7 +174,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   }
@@ -145,7 +189,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   }
@@ -156,7 +200,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   }
@@ -170,7 +214,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   }
@@ -216,7 +260,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) {
     piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   }
@@ -233,7 +277,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   const boromir = game.pieces.find((piece) => piece.id === "boromir");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -246,7 +290,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   const gimli = game.pieces.find((piece) => piece.id === "gimli");
   const orcs = game.pieces.find((piece) => piece.id === "orcs");
@@ -259,7 +303,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const balrog = game.pieces.find((piece) => piece.id === "balrog");
@@ -272,7 +316,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   const shelob = game.pieces.find((piece) => piece.id === "shelob");
@@ -287,7 +331,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const nazgul = game.pieces.find((piece) => piece.id === "flyingnazgul");
@@ -299,7 +343,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const rider = game.pieces.find((piece) => piece.id === "blackrider");
@@ -311,7 +355,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const orcs = game.pieces.find((piece) => piece.id === "orcs");
@@ -326,7 +370,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const merry = game.pieces.find((piece) => piece.id === "merry");
@@ -353,7 +397,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -365,7 +409,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const sam = game.pieces.find((piece) => piece.id === "sam");
@@ -381,7 +425,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const sam = game.pieces.find((piece) => piece.id === "sam");
@@ -398,7 +442,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const pippin = game.pieces.find((piece) => piece.id === "pippin");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -410,7 +454,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -423,7 +467,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   const shelob = game.pieces.find((piece) => piece.id === "shelob");
@@ -438,7 +482,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   const shelob = game.pieces.find((piece) => piece.id === "shelob");
@@ -458,7 +502,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const sam = game.pieces.find((piece) => piece.id === "sam");
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
@@ -477,7 +521,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const witchking = game.pieces.find((piece) => piece.id === "witchking");
@@ -491,7 +535,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   const saruman = game.pieces.find((piece) => piece.id === "saruman");
@@ -510,7 +554,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   const saruman = game.pieces.find((piece) => piece.id === "saruman");
@@ -529,7 +573,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   const shelob = game.pieces.find((piece) => piece.id === "shelob");
@@ -547,7 +591,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const aragorn = game.pieces.find((piece) => piece.id === "aragorn");
   const troll = game.pieces.find((piece) => piece.id === "cavetroll");
@@ -562,7 +606,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const pippin = game.pieces.find((piece) => piece.id === "pippin");
   const shelob = game.pieces.find((piece) => piece.id === "shelob");
@@ -575,7 +619,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const merry = game.pieces.find((piece) => piece.id === "merry");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -587,7 +631,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const legolas = game.pieces.find((piece) => piece.id === "legolas");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -599,7 +643,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const aragorn = game.pieces.find((piece) => piece.id === "aragorn");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -611,7 +655,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const aragorn = game.pieces.find((piece) => piece.id === "aragorn");
   aragorn.location = "eregion";
@@ -620,7 +664,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const aragorn = game.pieces.find((piece) => piece.id === "aragorn");
   const saruman = game.pieces.find((piece) => piece.id === "saruman");
@@ -634,7 +678,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const witchking = game.pieces.find((piece) => piece.id === "witchking");
   witchking.location = "fangorn";
@@ -643,7 +687,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const witchking = game.pieces.find((piece) => piece.id === "witchking");
@@ -656,7 +700,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const sam = game.pieces.find((piece) => piece.id === "sam");
@@ -669,7 +713,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const sam = game.pieces.find((piece) => piece.id === "sam");
@@ -684,7 +728,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const rider = game.pieces.find((piece) => piece.id === "blackrider");
@@ -697,7 +741,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame();
+  const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const rider = game.pieces.find((piece) => piece.id === "blackrider");
@@ -710,7 +754,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["palantir", "recall"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["palantir", "recall"] } });
   for (const piece of game.pieces) piece.location = null;
   const aragorn = game.pieces.find((piece) => piece.id === "aragorn");
   aragorn.location = "shire";
@@ -722,7 +766,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["gandalfwhite", "shadowfax"], sauron: ["palantir", "recall"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gandalfwhite", "shadowfax"], sauron: ["palantir", "recall"] } });
   for (const piece of game.pieces) piece.location = null;
   const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
   gandalf.alive = false;
@@ -734,7 +778,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["kingrevealed", "shadowfax"], sauron: ["palantir", "recall"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["kingrevealed", "shadowfax"], sauron: ["palantir", "recall"] } });
   for (const piece of game.pieces) piece.location = null;
   const aragorn = game.pieces.find((piece) => piece.id === "aragorn");
   const orcs = game.pieces.find((piece) => piece.id === "orcs");
@@ -754,7 +798,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["gwaihir", "shadowfax"], sauron: ["palantir", "recall"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gwaihir", "shadowfax"], sauron: ["palantir", "recall"] } });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const saruman = game.pieces.find((piece) => piece.id === "saruman");
@@ -768,7 +812,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["palantir", "recall"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["palantir", "recall"] } });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const orcs = game.pieces.find((piece) => piece.id === "orcs");
@@ -782,7 +826,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["recall", "palantir"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["recall", "palantir"] } });
   for (const piece of game.pieces) piece.location = null;
   const orcs = game.pieces.find((piece) => piece.id === "orcs");
   orcs.location = "fangorn";
@@ -793,7 +837,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["darkmordor", "palantir"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["darkmordor", "palantir"] } });
   for (const piece of game.pieces) piece.location = null;
   const orcs = game.pieces.find((piece) => piece.id === "orcs");
   const warg = game.pieces.find((piece) => piece.id === "warg");
@@ -807,7 +851,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["crebain", "palantir"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["crebain", "palantir"] } });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   frodo.location = "shire";

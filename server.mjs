@@ -60,14 +60,13 @@ function privateRoomView(room, playerId) {
 
 async function handleApi(req, res, url) {
   if (req.method === "POST" && url.pathname === "/api/rooms") {
-    const data = await body(req);
     const code = roomCode();
     const playerId = crypto.randomUUID();
     const room = {
       code,
       version: 1,
       players: new Map([[playerId, SIDES.FELLOWSHIP]]),
-      game: createGame({ mode: "online", specialSelection: data.specialSelection }),
+      game: createGame({ mode: "online" }),
       waiters: []
     };
     rooms.set(code, room);

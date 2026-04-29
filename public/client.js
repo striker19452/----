@@ -60,7 +60,7 @@ function render() {
   document.body.dataset.viewer = view.viewer || "hidden";
   document.body.dataset.turn = view.turn;
   const modeText = state.mode === "online" ? `Room ${state.online.code}` : "Local two-player";
-  const turnText = view.status === "game_over" ? `${sideLabel(view.winner)} wins: ${view.reason}` : `${sideLabel(view.turn)} to move`;
+  const turnText = view.status === "setup" ? "Setup" : (view.status === "game_over" ? `${sideLabel(view.winner)} wins: ${view.reason}` : `${sideLabel(view.turn)} to move`);
   const viewerText = view.viewer ? `${sideLabel(view.viewer)} view` : "Waiting to enter view";
   el.status.textContent = `${viewerText} - ${modeText} - ${turnText}`;
   renderBoard(view);
@@ -197,17 +197,38 @@ function regionBox(view, region) {
   box.dataset.region = region.id;
   const header = document.createElement("div");
   header.className = "regionHeader";
-  header.innerHTML = `<strong>${region.name}</strong><span>${region.capacity}</span>`;
+  header.innerHTML = `<strong>${region.name}</strong><span>${regionMarker(view, region)}</span>`;
   const pieces = document.createElement("div");
   pieces.className = "pieces";
   for (const piece of view.pieces.filter((item) => item.location === region.id && item.alive)) pieces.append(pieceButton(view, piece));
   box.append(header, pieces);
-  const selectedMoves = state.selectedPiece ? view.legalMoves[state.selectedPiece] || [] : [];
+  if (view.status === "setup" && setupCanPlace(view, region.id)) {
+    box.classList.add("destination");
+    box.addEventListener("click", () => submitAction({ type: "placeSetupPiece", pieceId: state.selectedPiece, regionId: region.id }));
+  }
+  const selectedMoves = view.status !== "setup" && state.selectedPiece ? view.legalMoves[state.selectedPiece] || [] : [];
   if (selectedMoves.includes(region.id)) {
     box.classList.add("destination");
     box.addEventListener("click", () => submitAction({ type: "move", pieceId: state.selectedPiece, to: region.id }));
   }
   return box;
+}
+
+function regionMarker(view, region) {
+  if (view.status !== "setup" || !view.startSlots?.[view.viewer]?.includes(region.id)) return region.capacity;
+  const capacity = view.startSlots[view.viewer].filter((slot) => slot === region.id).length;
+  const occupied = Object.values(view.setup?.own.placements || {}).filter((placed) => placed === region.id).length;
+  return `${occupied}/${capacity}`;
+}
+
+function setupCanPlace(view, regionId) {
+  if (!state.selectedPiece || !view.setup || view.setup.own.ready) return false;
+  if (!view.startSlots?.[view.viewer]?.includes(regionId)) return false;
+  const capacity = view.startSlots[view.viewer].filter((slot) => slot === regionId).length;
+  const occupied = Object.entries(view.setup.own.placements)
+    .filter(([pieceId, placed]) => pieceId !== state.selectedPiece && placed === regionId)
+    .length;
+  return occupied < capacity;
 }
 
 function pieceButton(view, piece) {
@@ -217,11 +238,11 @@ function pieceButton(view, piece) {
   const power = piece.strength === null ? "?" : piece.strength;
   button.innerHTML = `<strong>${power}</strong><span>${piece.name}</span>`;
   button.title = piece.text || "Hidden character";
-  const canAct = piece.side === view.viewer && view.turn === view.viewer && !view.battle && view.status === "playing";
+  const canAct = piece.side === view.viewer && ((view.status === "setup" && !view.setup?.own.ready) || (view.turn === view.viewer && !view.battle && view.status === "playing"));
   button.disabled = !canAct;
   button.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (view.legalMoves[piece.id]) state.selectedPiece = state.selectedPiece === piece.id ? null : piece.id;
+    if (view.status === "setup" || view.legalMoves[piece.id]) state.selectedPiece = state.selectedPiece === piece.id ? null : piece.id;
     render();
   });
   return button;
@@ -229,6 +250,10 @@ function pieceButton(view, piece) {
 
 function renderSpecials(view) {
   el.specials.innerHTML = "";
+  if (view.status === "setup") {
+    renderSetupControls(view);
+    return;
+  }
   for (const card of view.specials?.available || []) {
     const button = document.createElement("button");
     button.className = "specialCard";
@@ -245,6 +270,62 @@ function renderSpecials(view) {
     used.textContent = `Used: ${view.specials.used.map((card) => card.name).join(", ")}`;
     el.specials.append(used);
   }
+}
+
+function renderSetupControls(view) {
+  if (!view.viewer) return;
+  const setup = view.setup?.own;
+  const cards = SPECIAL_SETUP[view.viewer] || [];
+  const selected = new Set(setup?.specialSelection || []);
+  const cardWrap = document.createElement("div");
+  cardWrap.className = "setupCards";
+  for (const [id, name] of cards) {
+    const button = document.createElement("button");
+    button.className = "specialCard";
+    if (selected.has(id)) button.classList.add("selectedSetup");
+    button.innerHTML = `<strong>${name}</strong><span>${selected.has(id) ? "Selected" : "Available"}</span>`;
+    button.disabled = setup?.ready || (!selected.has(id) && selected.size >= 2);
+    button.addEventListener("click", () => {
+      const next = new Set(selected);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      submitAction({ type: "setSpecialSelection", cards: [...next] });
+    });
+    cardWrap.append(button);
+  }
+  el.specials.append(cardWrap);
+
+  const unplaced = view.pieces.filter((piece) => piece.side === view.viewer && piece.alive && !piece.location);
+  const unplacedBox = document.createElement("div");
+  unplacedBox.className = "setupPieces";
+  for (const piece of unplaced) unplacedBox.append(pieceButton(view, piece));
+  if (unplaced.length) el.specials.append(unplacedBox);
+
+  const actions = document.createElement("div");
+  actions.className = "setupActions";
+  const random = document.createElement("button");
+  random.textContent = "Randomize Pieces";
+  random.disabled = setup?.ready;
+  random.addEventListener("click", () => submitAction({ type: "randomizeSetupPieces" }));
+  const clear = document.createElement("button");
+  clear.textContent = "Clear";
+  clear.disabled = setup?.ready;
+  clear.addEventListener("click", () => submitAction({ type: "clearSetupPlacements" }));
+  const ready = document.createElement("button");
+  ready.textContent = setup?.ready ? "Ready" : "Ready";
+  ready.disabled = setup?.ready || !view.setup?.canReady;
+  ready.addEventListener("click", () => submitAction({ type: "readySetup" }));
+  const unready = document.createElement("button");
+  unready.textContent = "Edit Setup";
+  unready.disabled = !setup?.ready;
+  unready.addEventListener("click", () => submitAction({ type: "unreadySetup" }));
+  actions.append(random, clear, ready, unready);
+  el.specials.append(actions);
+
+  const status = document.createElement("div");
+  status.className = "usedSpecials";
+  status.textContent = `Opponent: ${view.setup?.opponentReady ? "ready" : "not ready"}`;
+  el.specials.append(status);
 }
 
 function chooseSpecialTarget(view, card, targets) {
@@ -278,6 +359,7 @@ function specialTargetLabel(view, target) {
 
 function renderHand(view) {
   el.hand.innerHTML = "";
+  if (view.status === "setup") return;
   for (const card of view.hand) {
     const button = document.createElement("button");
     button.className = "card";
@@ -294,6 +376,10 @@ function renderHand(view) {
 }
 
 function renderBattle(view) {
+  if (view.status === "setup") {
+    el.battle.textContent = "Complete setup to start the game.";
+    return;
+  }
   if (!view.battle) {
     el.battle.textContent = "No active battle.";
     return;
@@ -429,8 +515,8 @@ async function submitAction(action) {
     const before = state.viewSide;
     const result = applyAction(state.localGame, state.viewSide, action);
     if (!result.ok) return alert(result.error);
-    const after = localBattleWaitingSide() || state.localGame.turn;
-    if (state.localGame.status === "playing" && before !== after) {
+    const after = localWaitingSide() || state.localGame.turn;
+    if (state.localGame.status !== "game_over" && before !== after) {
       showPass(after);
     } else {
       render();
@@ -446,6 +532,15 @@ async function submitAction(action) {
   if (!response.ok) return alert(data.error);
   state.online = data;
   render();
+}
+
+function localWaitingSide() {
+  if (state.localGame.status === "setup") {
+    if (!state.localGame.setup.fellowship.ready) return SIDES.FELLOWSHIP;
+    if (!state.localGame.setup.sauron.ready) return SIDES.SAURON;
+    return state.localGame.turn;
+  }
+  return localBattleWaitingSide();
 }
 
 function showPass(side) {
@@ -481,7 +576,7 @@ function localBattlePieceId(side) {
   return (attacker?.side === side ? attacker : defender)?.id || null;
 }
 function enterCurrentLocalView() {
-  state.viewSide = state.pendingViewSide || localBattleWaitingSide() || state.localGame.turn;
+  state.viewSide = state.pendingViewSide || localWaitingSide() || state.localGame.turn;
   state.pendingViewSide = null;
   el.overlay.classList.add("hidden");
   render();
@@ -504,24 +599,9 @@ const SPECIAL_SETUP = {
   ]
 };
 
-function chooseSpecialSelection() {
-  return {
-    fellowship: chooseTwoSpecials("Fellowship", SPECIAL_SETUP.fellowship),
-    sauron: chooseTwoSpecials("Sauron", SPECIAL_SETUP.sauron)
-  };
-}
-
-function chooseTwoSpecials(sideNameText, cards) {
-  const text = cards.map((card, index) => `${index + 1}. ${card[1]}`).join("\n");
-  const answer = prompt(`${sideNameText}: choose 2 Special Cards by number, separated by comma.\n${text}`, "1,2");
-  const indexes = (answer || "1,2").split(",").map((item) => Number(item.trim()) - 1);
-  const ids = [...new Set(indexes)].filter((index) => cards[index]).map((index) => cards[index][0]);
-  return ids.length === 2 ? ids : cards.slice(0, 2).map((card) => card[0]);
-}
-
 el.newLocal.addEventListener("click", () => {
   state.mode = "local";
-  state.localGame = createGame({ specialSelection: chooseSpecialSelection() });
+  state.localGame = createGame();
   state.viewSide = null;
   state.pendingViewSide = null;
   state.selectedPiece = null;
@@ -531,9 +611,7 @@ el.newLocal.addEventListener("click", () => {
 
 el.createRoom.addEventListener("click", async () => {
   const response = await fetch("/api/rooms", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ specialSelection: chooseSpecialSelection() })
+    method: "POST"
   });
   state.online = await response.json();
   state.mode = "online";

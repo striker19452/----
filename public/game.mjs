@@ -72,6 +72,11 @@ const SPECIAL_EDGES = {
   sauron: []
 };
 
+const START_SLOTS = {
+  fellowship: ["shire", "shire", "shire", "shire", "arthedain", "cardolan", "rhudaur", "eregion", "enedwaith"],
+  sauron: ["mordor", "mordor", "mordor", "mordor", "gondor", "dagorlad", "fangorn", "mirkwood", "rohan"]
+};
+
 const FELLOWSHIP = [
   ["frodo", "Frodo", 1, "When attacked, may retreat sideways at battle start. Cannot retreat when attacking or in mountains. Wins immediately by entering Mordor."],
   ["sam", "Sam", 2, "If with Frodo and Frodo is attacked first, may replace Frodo. Strength 5 while with Frodo. Text ignored by Warg."],
@@ -164,26 +169,48 @@ function makeCards(side) {
 
 export function createGame(options = {}) {
   const pieces = [...makePieces(SIDES.FELLOWSHIP, FELLOWSHIP), ...makePieces(SIDES.SAURON, SAURON)];
-  const f = shuffle(pieces.filter((piece) => piece.side === SIDES.FELLOWSHIP));
-  const s = shuffle(pieces.filter((piece) => piece.side === SIDES.SAURON));
-  ["shire", "shire", "shire", "shire", "arthedain", "cardolan", "rhudaur", "eregion", "enedwaith"].forEach((loc, i) => f[i].location = loc);
-  ["mordor", "mordor", "mordor", "mordor", "gondor", "dagorlad", "fangorn", "mirkwood", "rohan"].forEach((loc, i) => s[i].location = loc);
-  return {
+  const setupMode = !options.skipSetup;
+  const game = {
     id: crypto.randomUUID(),
-    status: "playing",
-    turn: SIDES.SAURON,
-    log: ["Game started. Sauron moves first."],
+    status: setupMode ? "setup" : "playing",
+    turn: setupMode ? SIDES.FELLOWSHIP : SIDES.SAURON,
+    log: [setupMode ? "Setup started." : "Game started. Sauron moves first."],
     pieces,
     hands: {
       fellowship: makeCards(SIDES.FELLOWSHIP),
       sauron: makeCards(SIDES.SAURON)
     },
+    setup: makeSetupState(options.specialSelection),
     specials: makeSpecialState(options.specialSelection),
     discards: { fellowship: [], sauron: [] },
     battle: null,
     movedThisTurn: false,
     forcedMove: null,
     pendingNormalMove: null
+  };
+  if (!setupMode) applyInitialPlacement(game);
+  return game;
+}
+
+function applyInitialPlacement(game) {
+  const f = shuffle(game.pieces.filter((piece) => piece.side === SIDES.FELLOWSHIP));
+  const s = shuffle(game.pieces.filter((piece) => piece.side === SIDES.SAURON));
+  START_SLOTS.fellowship.forEach((loc, i) => f[i].location = loc);
+  START_SLOTS.sauron.forEach((loc, i) => s[i].location = loc);
+}
+
+function makeSetupState(selection = {}) {
+  return {
+    fellowship: {
+      specialSelection: [...(selection.fellowship || [])],
+      placements: {},
+      ready: false
+    },
+    sauron: {
+      specialSelection: [...(selection.sauron || [])],
+      placements: {},
+      ready: false
+    }
   };
 }
 
@@ -222,7 +249,22 @@ function publicPiece(piece, viewer) {
   };
 }
 
+function setupPublicPiece(game, piece, viewer) {
+  const visible = piece.side === viewer;
+  return {
+    id: piece.id,
+    side: piece.side,
+    location: visible ? (game.setup[piece.side].placements[piece.id] || null) : null,
+    alive: piece.alive,
+    revealed: false,
+    name: visible ? piece.name : "Hidden",
+    strength: visible ? piece.strength : null,
+    text: visible ? piece.text : null
+  };
+}
+
 export function getPrivateView(game, side) {
+  const setupMode = game.status === "setup";
   return {
     id: game.id,
     status: game.status,
@@ -233,10 +275,12 @@ export function getPrivateView(game, side) {
     regions: REGIONS,
     edges: EDGES,
     specialRoutes: SPECIAL_ROUTES,
-    pieces: game.pieces.map((piece) => publicPiece(piece, side)),
-    hand: game.hands[side],
-    specials: specialCardsView(game, side),
-    specialTargets: specialTargets(game, side),
+    startSlots: START_SLOTS,
+    pieces: game.pieces.map((piece) => setupMode ? setupPublicPiece(game, piece, side) : publicPiece(piece, side)),
+    hand: setupMode ? [] : game.hands[side],
+    setup: setupView(game, side),
+    specials: setupMode ? { available: [], used: [] } : specialCardsView(game, side),
+    specialTargets: setupMode ? {} : specialTargets(game, side),
     enemyHandCount: game.hands[enemyOf(side)].length,
     discards: game.discards,
     battle: game.battle ? {
@@ -246,8 +290,22 @@ export function getPrivateView(game, side) {
       retreatOptions: battleRetreatOptions(game),
       cards: visibleBattleCards(game, side)
     } : null,
-    legalMoves: legalMoves(game, side),
+    legalMoves: setupMode ? {} : legalMoves(game, side),
     log: game.log.slice(-16)
+  };
+}
+
+function setupView(game, side) {
+  if (game.status !== "setup") return null;
+  return {
+    side,
+    own: {
+      specialSelection: [...game.setup[side].specialSelection],
+      placements: { ...game.setup[side].placements },
+      ready: game.setup[side].ready
+    },
+    opponentReady: game.setup[enemyOf(side)].ready,
+    canReady: setupComplete(game, side).ok
   };
 }
 
@@ -441,7 +499,11 @@ function forwardReachable(piece) {
 }
 
 export function applyAction(game, side, action) {
+  if (game.status === "setup") return applySetupAction(game, side, action);
   if (game.status !== "playing") return { ok: false, error: "Game is over" };
+  if (action.type?.startsWith("setup") || ["setSpecialSelection", "placeSetupPiece", "clearSetupPiece", "clearSetupPlacements", "randomizeSetupPieces", "readySetup", "unreadySetup"].includes(action.type)) {
+    return { ok: false, error: "Setup is already complete" };
+  }
   if (action.type === "move") return move(game, side, action.pieceId, action.to);
   if (action.type === "playCard") return playCard(game, side, action.cardId);
   if (action.type === "chooseMagic") return chooseMagicReplacement(game, side, action.cardId);
@@ -456,6 +518,106 @@ export function applyAction(game, side, action) {
   if (action.type === "declineGwaihir") return declineGwaihir(game, side);
   if (action.type === "localSwitch") return { ok: true };
   return { ok: false, error: "Unknown action" };
+}
+
+function applySetupAction(game, side, action) {
+  if (!game.setup[side]) return { ok: false, error: "Unknown setup side" };
+  if (action.type === "setSpecialSelection") return setSetupSpecialSelection(game, side, action.cards);
+  if (action.type === "placeSetupPiece") return placeSetupPiece(game, side, action.pieceId, action.regionId);
+  if (action.type === "clearSetupPiece") return clearSetupPiece(game, side, action.pieceId);
+  if (action.type === "clearSetupPlacements") return clearSetupPlacements(game, side);
+  if (action.type === "randomizeSetupPieces") return randomizeSetupPieces(game, side);
+  if (action.type === "readySetup") return readySetup(game, side);
+  if (action.type === "unreadySetup") return unreadySetup(game, side);
+  return { ok: false, error: "Finish setup before playing" };
+}
+
+function setSetupSpecialSelection(game, side, cards) {
+  const unique = [...new Set(cards || [])];
+  const valid = SPECIAL_CARDS[side].map((card) => card.id);
+  if (unique.length > 2) return { ok: false, error: "Choose at most two Special Cards" };
+  if (unique.some((id) => !valid.includes(id))) return { ok: false, error: "Invalid Special Card" };
+  game.setup[side].specialSelection = unique;
+  game.setup[side].ready = false;
+  return { ok: true };
+}
+
+function placeSetupPiece(game, side, pieceId, regionId) {
+  const piece = getPiece(game, pieceId);
+  if (!piece || piece.side !== side) return { ok: false, error: "Choose your own character" };
+  if (!START_SLOTS[side].includes(regionId)) return { ok: false, error: "Illegal starting region" };
+  const placements = game.setup[side].placements;
+  const capacity = START_SLOTS[side].filter((region) => region === regionId).length;
+  const occupied = Object.entries(placements).filter(([id, region]) => id !== pieceId && region === regionId).length;
+  if (occupied >= capacity) return { ok: false, error: "Starting region is full" };
+  placements[pieceId] = regionId;
+  game.setup[side].ready = false;
+  return { ok: true };
+}
+
+function clearSetupPiece(game, side, pieceId) {
+  delete game.setup[side].placements[pieceId];
+  game.setup[side].ready = false;
+  return { ok: true };
+}
+
+function clearSetupPlacements(game, side) {
+  game.setup[side].placements = {};
+  game.setup[side].ready = false;
+  return { ok: true };
+}
+
+function randomizeSetupPieces(game, side) {
+  const pieces = shuffle(game.pieces.filter((piece) => piece.side === side));
+  const placements = {};
+  START_SLOTS[side].forEach((region, index) => placements[pieces[index].id] = region);
+  game.setup[side].placements = placements;
+  game.setup[side].ready = false;
+  return { ok: true };
+}
+
+function readySetup(game, side) {
+  const complete = setupComplete(game, side);
+  if (!complete.ok) return complete;
+  game.setup[side].ready = true;
+  game.log.push(`${sideName(side)} setup is ready.`);
+  if (game.setup.fellowship.ready && game.setup.sauron.ready) startGameFromSetup(game);
+  return { ok: true };
+}
+
+function unreadySetup(game, side) {
+  game.setup[side].ready = false;
+  return { ok: true };
+}
+
+function setupComplete(game, side) {
+  const setup = game.setup[side];
+  if (setup.specialSelection.length !== 2) return { ok: false, error: "Choose exactly two Special Cards" };
+  const pieces = game.pieces.filter((piece) => piece.side === side);
+  if (pieces.some((piece) => !setup.placements[piece.id])) return { ok: false, error: "Place every character" };
+  for (const region of START_SLOTS[side]) {
+    const capacity = START_SLOTS[side].filter((slot) => slot === region).length;
+    const count = Object.values(setup.placements).filter((placed) => placed === region).length;
+    if (count > capacity) return { ok: false, error: "A starting region is over capacity" };
+  }
+  if (Object.values(setup.placements).some((region) => !START_SLOTS[side].includes(region))) return { ok: false, error: "Illegal starting region" };
+  return { ok: true };
+}
+
+function startGameFromSetup(game) {
+  for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
+    for (const piece of game.pieces.filter((item) => item.side === side)) {
+      piece.location = game.setup[side].placements[piece.id];
+      piece.revealed = false;
+    }
+  }
+  game.specials = makeSpecialState({
+    fellowship: game.setup.fellowship.specialSelection,
+    sauron: game.setup.sauron.specialSelection
+  });
+  game.status = "playing";
+  game.turn = SIDES.SAURON;
+  game.log.push("Game started. Sauron moves first.");
 }
 
 function move(game, side, pieceId, to) {

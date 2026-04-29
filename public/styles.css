@@ -338,6 +338,24 @@ body[data-viewer="sauron"] .piece.sauron {
   line-height: 1.25;
 }
 
+.specialCard.selectedSetup {
+  border-color: var(--viewer);
+  background: color-mix(in srgb, var(--viewer), #fff 88%);
+}
+
+.setupCards,
+.setupPieces,
+.setupActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+
+.setupActions button {
+  flex: 1 1 44%;
+}
+
 .card {
   min-width: 66px;
   min-height: 48px;
