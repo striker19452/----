@@ -1,0 +1,449 @@
+:root {
+  color-scheme: light;
+  --bg: #f4f1ea;
+  --ink: #1d2528;
+  --muted: #607076;
+  --panel: #fffdf8;
+  --line: #c9c1b2;
+  --accent: #2f6f73;
+  --danger: #9d3535;
+  --gold: #b98a31;
+  --viewer: var(--accent);
+}
+
+body[data-viewer="fellowship"] {
+  --viewer: var(--accent);
+}
+
+body[data-viewer="sauron"] {
+  --viewer: var(--danger);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: Inter, "Segoe UI", system-ui, sans-serif;
+}
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: 5px;
+  z-index: 2000;
+  background: var(--viewer);
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  padding: 0.55rem 0.75rem;
+  cursor: pointer;
+}
+
+button.primary,
+button:hover {
+  border-color: var(--accent);
+}
+
+input {
+  width: 6.5rem;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0.55rem 0.65rem;
+  text-transform: uppercase;
+}
+
+.app {
+  min-height: 100vh;
+  padding: 12px;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: center;
+  margin-bottom: 10px;
+  border-left: 5px solid var(--viewer);
+  padding-left: 10px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 1.35rem;
+}
+
+h2 {
+  margin: 10px 0 6px;
+  font-size: 0.88rem;
+}
+
+#statusText {
+  color: var(--viewer);
+  font-weight: 700;
+  margin-top: 4px;
+}
+
+.controls,
+.sideSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.table {
+  display: grid;
+  grid-template-columns: 260px minmax(520px, 1fr) 260px;
+  gap: 10px;
+  align-items: start;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  max-height: calc(100vh - 86px);
+  overflow: auto;
+}
+
+.board {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 560px;
+  overflow-x: auto;
+  padding: 4px;
+  border: 2px solid color-mix(in srgb, var(--viewer), transparent 45%);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--viewer), #fffdf8 92%);
+}
+
+.board.fellowshipTurn {
+  box-shadow: 0 0 0 3px rgba(47, 111, 115, 0.12);
+}
+
+.board.sauronTurn {
+  box-shadow: 0 0 0 3px rgba(157, 53, 53, 0.12);
+}
+
+.routeOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.specialRoute {
+  fill: none;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.9;
+}
+
+.specialRoute.river {
+  stroke: #2f8f9d;
+}
+
+.specialRoute.tunnel {
+  stroke: #9a7a24;
+  stroke-dasharray: 8 7;
+}
+
+.routeArrow {
+  stroke: #fffdf8;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.routeArrow.river {
+  fill: #167b8a;
+}
+
+.routeArrow.tunnel {
+  fill: #8b6818;
+}
+
+.routeGlyph {
+  font-size: 1.15rem;
+  font-weight: 900;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  paint-order: stroke;
+  stroke: #fffdf8;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.routeGlyph.river {
+  fill: #167b8a;
+}
+
+.routeLabel {
+  font-size: 0.62rem;
+  font-weight: 700;
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: #fffdf8;
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+
+.routeLabel.river {
+  fill: #1b6571;
+}
+
+.routeLabel.tunnel {
+  fill: #755b13;
+}
+
+.boardRow {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.region {
+  position: relative;
+  z-index: 1;
+  width: clamp(108px, 13.5vw, 150px);
+  min-height: 76px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fffbf2;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.region.home {
+  background: #eef4f1;
+}
+
+.region.mountain {
+  background: #f0eee8;
+}
+
+.regionHeader {
+  display: flex;
+  justify-content: space-between;
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.pieces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.piece {
+  width: 42px;
+  min-height: 38px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: #f8f4e8;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 3px;
+  font-size: 0.58rem;
+  line-height: 1.05;
+  cursor: pointer;
+}
+
+.piece strong {
+  font-size: 0.72rem;
+}
+
+.piece span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.piece.fellowship {
+  border-color: var(--accent);
+}
+
+.piece.sauron {
+  border-color: var(--danger);
+}
+
+body[data-viewer="fellowship"] .piece.fellowship,
+body[data-viewer="sauron"] .piece.sauron {
+  background: #fffdf2;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--viewer), transparent 70%);
+}
+
+.piece.selected {
+  outline: 2px solid var(--gold);
+}
+
+.region.destination {
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.specials,
+.hand,
+.discardBox {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.specialCard {
+  width: 100%;
+  border-left: 4px solid var(--viewer);
+  background: #fff;
+  text-align: left;
+  display: grid;
+  gap: 3px;
+}
+
+.specialCard strong {
+  font-size: 0.78rem;
+}
+
+.specialCard span,
+.usedSpecials {
+  color: var(--muted);
+  font-size: 0.66rem;
+  line-height: 1.25;
+}
+
+.card {
+  min-width: 66px;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  padding: 6px;
+  display: grid;
+  align-content: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.card strong {
+  font-size: 0.78rem;
+}
+
+.card span {
+  color: var(--muted);
+  font-size: 0.68rem;
+}
+
+.battleBox {
+  min-height: 54px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.battleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.log {
+  margin: 0;
+  padding-left: 1.2rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.35;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  background: rgba(20, 24, 26, 0.55);
+}
+
+.overlay.hidden {
+  display: none;
+}
+
+.overlayBox {
+  position: relative;
+  z-index: 1001;
+  width: min(360px, calc(100vw - 32px));
+  background: var(--panel);
+  border-radius: 8px;
+  padding: 22px;
+  border: 1px solid var(--line);
+}
+
+.overlayBox p {
+  margin: 8px 0 16px;
+  color: var(--muted);
+}
+
+@media (max-width: 1040px) {
+  .table {
+    grid-template-columns: 1fr;
+  }
+
+  .board {
+    min-width: 0;
+  }
+
+  .boardRow {
+    min-width: 560px;
+  }
+}
+
+@media (max-height: 760px) and (min-width: 1041px) {
+  .app {
+    padding: 8px;
+  }
+
+  .topbar {
+    margin-bottom: 6px;
+  }
+
+  .region {
+    width: clamp(100px, 12vw, 136px);
+    min-height: 68px;
+  }
+
+  .piece {
+    width: 38px;
+    min-height: 34px;
+    font-size: 0.54rem;
+  }
+
+  .panel {
+    max-height: calc(100vh - 66px);
+  }
+}

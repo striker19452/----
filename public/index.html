@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LOTR Confrontation</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="topbar">
+        <div>
+          <h1>LOTR Confrontation</h1>
+          <p id="statusText">Local two-player</p>
+        </div>
+        <div class="controls">
+          <button id="newLocal">New Local Game</button>
+          <button id="createRoom">Create Room</button>
+          <input id="roomInput" maxlength="5" placeholder="Room" />
+          <button id="joinRoom">Join</button>
+        </div>
+      </header>
+
+      <section class="table">
+        <aside class="panel">
+          <div class="sideSwitch">
+            <button id="viewFellowship">Local: Fellowship</button>
+            <button id="viewSauron">Local: Sauron</button>
+          </div>
+          <h2>Special Cards</h2>
+          <div id="specials" class="specials"></div>
+          <h2>Combat Cards</h2>
+          <div id="hand" class="hand"></div>
+          <h2>Battle</h2>
+          <div id="battle" class="battleBox"></div>
+        </aside>
+
+        <section id="board" class="board" aria-label="Game board"></section>
+
+        <aside class="panel">
+          <h2>Discards</h2>
+          <div id="discards" class="discardBox"></div>
+          <h2>Log</h2>
+          <ol id="log" class="log"></ol>
+        </aside>
+      </section>
+    </main>
+
+    <div id="passOverlay" class="overlay hidden">
+      <div class="overlayBox">
+        <h2 id="overlayTitle">Switch Player</h2>
+        <p id="overlayText">Pass the device to the next player before entering the private view.</p>
+        <button id="confirmPass">Enter View</button>
+      </div>
+    </div>
+
+    <script type="module" src="/client.js"></script>
+  </body>
+</html>
