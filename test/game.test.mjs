@@ -42,6 +42,7 @@ function forceBattleGame() {
 {
   const game = createGame();
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "setSpecialSelection", cards: ["shadowfax", "gwaihir"] }).ok, true);
+  assert.equal(getPrivateView(game, SIDES.SAURON).specials.fellowship.selected.some((card) => card.id === "gwaihir"), true);
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "randomizeSetupPieces" }).ok, true);
   const before = [...game.setup.fellowship.specialSelection];
   assert.deepEqual(before, ["shadowfax", "gwaihir"]);
@@ -98,6 +99,7 @@ function forceBattleGame() {
   const hiddenEnemy = view.pieces.find((piece) => piece.side === SIDES.SAURON && piece.alive);
   const visibleFriend = view.pieces.find((piece) => piece.side === SIDES.FELLOWSHIP && piece.alive);
   assert.equal(hiddenEnemy.name, "Hidden");
+  assert.equal(hiddenEnemy.hiddenIndex >= 1, true);
   assert.notEqual(visibleFriend.name, "Hidden");
 }
 
@@ -381,6 +383,8 @@ function forceBattleGame() {
   orcs.location = "caradhras";
   game.turn = SIDES.SAURON;
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "hidden" } }).ok, true);
   assert.equal(game.battle.phase, "retreat");
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "retreat", to: game.battle.retreatOptions[0] }).ok, true);
   assert.equal(frodo.alive, true);
@@ -388,6 +392,42 @@ function forceBattleGame() {
   assert.equal(game.battle.defender, "merry");
   assert.equal(merry.alive, true);
   assert.equal(game.battle.phase, "cards");
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const merry = game.pieces.find((piece) => piece.id === "merry");
+  const shelob = game.pieces.find((piece) => piece.id === "shelob");
+  frodo.location = "eregion";
+  merry.location = "eregion";
+  merry.revealed = true;
+  shelob.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "shelob", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.deepEqual(game.battle.targetOptions.revealed, ["merry"]);
+  assert.equal(game.battle.targetOptions.hidden, 1);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "merry" } }).ok, true);
+  assert.equal(game.battle.defender, "merry");
+  assert.equal(game.battle.phase, "cards");
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const merry = game.pieces.find((piece) => piece.id === "merry");
+  const shelob = game.pieces.find((piece) => piece.id === "shelob");
+  frodo.location = "eregion";
+  merry.location = "eregion";
+  merry.revealed = true;
+  shelob.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "shelob", to: "eregion" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "hidden" } }).ok, true);
+  assert.equal(game.battle.defender, "frodo");
 }
 
 {
@@ -420,6 +460,8 @@ function forceBattleGame() {
   warg.location = "caradhras";
   game.turn = SIDES.SAURON;
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "warg", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "hidden" } }).ok, true);
   assert.equal(game.battle.phase, "cards");
   assert.equal(game.battle.defender, "frodo");
 }
@@ -436,6 +478,8 @@ function forceBattleGame() {
   orcs.location = "caradhras";
   game.turn = SIDES.SAURON;
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "hidden" } }).ok, true);
   assert.equal(game.battle.phase, "samReplace");
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "replaceWithSam" }).ok, true);
   assert.equal(sam.alive, false);
@@ -513,6 +557,8 @@ function forceBattleGame() {
   warg.location = "caradhras";
   game.turn = SIDES.SAURON;
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "warg", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "hidden" } }).ok, true);
   assert.equal(game.battle.defender, "sam");
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
   assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
@@ -529,6 +575,20 @@ function forceBattleGame() {
   witchking.location = "mirkwood";
   game.turn = SIDES.SAURON;
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "witchking", to: "fangorn" }).ok, true);
+  assert.equal(game.battle.phase, "retreat");
+  assert.ok(game.battle.retreatOptions.includes("mirkwood"));
+  assert.ok(game.battle.retreatOptions.includes("rohan"));
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const saruman = game.pieces.find((piece) => piece.id === "saruman");
+  frodo.location = "fangorn";
+  saruman.location = "gondor";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "saruman", to: "fangorn" }).ok, true);
   assert.equal(game.battle.phase, "retreat");
   assert.ok(game.battle.retreatOptions.includes("mirkwood"));
   assert.ok(game.battle.retreatOptions.includes("rohan"));
@@ -760,6 +820,7 @@ function forceBattleGame() {
   aragorn.location = "shire";
   game.turn = SIDES.FELLOWSHIP;
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "useSpecial", cardId: "shadowfax", pieceId: "aragorn", to: "arthedain" }).ok, true);
+  assert.equal(getPrivateView(game, SIDES.SAURON).specials.fellowship.used.some((card) => card.id === "shadowfax"), true);
   assert.equal(aragorn.location, "arthedain");
   assert.equal(Boolean(game.pendingNormalMove), true);
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "aragorn", to: "rhudaur" }).ok, true);
@@ -790,11 +851,42 @@ function forceBattleGame() {
   const view = getPrivateView(game, SIDES.FELLOWSHIP);
   assert.equal(view.pieces.find((piece) => piece.id === "orcs").name, "Hidden");
   assert.equal(view.specialTargets.kingrevealed.find((target) => target.pieceId === "orcs").name, undefined);
-  assert.equal(view.specialTargets.kingrevealed.find((target) => target.pieceId === "orcs").label, "Mordor #1");
+  assert.match(view.specialTargets.kingrevealed.find((target) => target.pieceId === "orcs").label, /^Mordor #[12]$/);
+  assert.equal(view.specialTargets.kingrevealed.find((target) => target.pieceId === "orcs").index >= 1, true);
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "useSpecial", cardId: "kingrevealed", pieceId: "orcs" }).ok, true);
   assert.equal(aragorn.revealed, true);
+  assert.equal(aragorn.revealedUntilTurnEnd, SIDES.SAURON);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "aragorn").name, "Aragorn");
   assert.equal(game.turn, SIDES.SAURON);
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "warg", to: "dagorlad" }).ok, false);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "dagorlad" }).ok, true);
+  assert.equal(aragorn.revealed, false);
+  assert.equal(aragorn.revealedUntilTurnEnd, null);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "aragorn").name, "Hidden");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["darkmordor", "palantir"] } });
+  for (const piece of game.pieces) piece.location = null;
+  const balrog = game.pieces.find((piece) => piece.id === "balrog");
+  const orcs = game.pieces.find((piece) => piece.id === "orcs");
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  balrog.location = "mordor";
+  orcs.location = "mordor";
+  warg.location = "mordor";
+  game.turn = SIDES.SAURON;
+  const random = Math.random;
+  Math.random = () => 0;
+  try {
+    assert.equal(applyAction(game, SIDES.SAURON, { type: "useSpecial", cardId: "darkmordor", pieceId: "orcs", to: "dagorlad" }).ok, true);
+  } finally {
+    Math.random = random;
+  }
+  const hiddenIndexes = getPrivateView(game, SIDES.FELLOWSHIP).pieces
+    .filter((piece) => piece.location === "mordor" && piece.side === SIDES.SAURON)
+    .map((piece) => piece.hiddenIndex)
+    .sort((a, b) => a - b);
+  assert.deepEqual(hiddenIndexes, [1, 2]);
 }
 
 {
@@ -812,6 +904,48 @@ function forceBattleGame() {
 }
 
 {
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gwaihir", "shadowfax"], sauron: ["palantir", "recall"] } });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const saruman = game.pieces.find((piece) => piece.id === "saruman");
+  frodo.location = "fangorn";
+  saruman.location = "gondor";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "saruman", to: "fangorn" }).ok, true);
+  assert.equal(game.battle.phase, "gwaihir");
+  assert.ok(game.battle.retreatOptions.includes("mirkwood"));
+  assert.ok(game.battle.retreatOptions.includes("rohan"));
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gwaihir", "shadowfax"], sauron: ["palantir", "recall"] } });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const saruman = game.pieces.find((piece) => piece.id === "saruman");
+  frodo.location = "fangorn";
+  saruman.location = "gondor";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "saruman", to: "fangorn" }).ok, true);
+  assert.equal(game.battle.phase, "gwaihir");
+  assert.equal(game.battle.retreatOptions.includes("eregion"), false);
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gwaihir", "shadowfax"], sauron: ["palantir", "recall"] } });
+  for (const piece of game.pieces) piece.location = null;
+  const pippin = game.pieces.find((piece) => piece.id === "pippin");
+  const saruman = game.pieces.find((piece) => piece.id === "saruman");
+  pippin.location = "eregion";
+  saruman.location = "fangorn";
+  game.turn = SIDES.FELLOWSHIP;
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "pippin", to: "fangorn" }).ok, true);
+  assert.equal(game.battle.phase, "gwaihir");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "declineGwaihir" }).ok, true);
+  assert.equal(game.battle.phase, "retreat");
+  assert.ok(game.battle.retreatOptions.length > 0);
+}
+
+{
   const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gandalfwhite"], sauron: ["palantir", "recall"] } });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
@@ -821,8 +955,15 @@ function forceBattleGame() {
   game.turn = SIDES.SAURON;
   assert.equal(applyAction(game, SIDES.SAURON, { type: "useSpecial", cardId: "palantir", regionId: "fangorn" }).ok, true);
   assert.equal(frodo.revealed, true);
+  assert.equal(getPrivateView(game, SIDES.FELLOWSHIP).pieces.find((piece) => piece.id === "frodo").illuminated, true);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "frodo").illuminated, true);
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "dagorlad" }).ok, true);
   assert.equal(frodo.revealed, false);
+  assert.equal(getPrivateView(game, SIDES.FELLOWSHIP).pieces.find((piece) => piece.id === "frodo").illuminated, true);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "frodo").illuminated, false);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "frodo").name, "Hidden");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "frodo", to: "gondor" }).ok, true);
+  assert.equal(getPrivateView(game, SIDES.FELLOWSHIP).pieces.find((piece) => piece.id === "frodo").illuminated, false);
 }
 
 {
@@ -863,6 +1004,8 @@ function forceBattleGame() {
   assert.equal(applyAction(game, SIDES.SAURON, { type: "useSpecial", cardId: "crebain", pieceId: "frodo" }).ok, true);
   assert.equal(frodo.permanentReveal, true);
   assert.equal(frodo.revealed, true);
+  assert.equal(getPrivateView(game, SIDES.FELLOWSHIP).pieces.find((piece) => piece.id === "frodo").crebainMarked, true);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "frodo").crebainMarked, true);
 }
 
 console.log("game tests passed");

@@ -197,6 +197,7 @@ function applyInitialPlacement(game) {
   const s = shuffle(game.pieces.filter((piece) => piece.side === SIDES.SAURON));
   START_SLOTS.fellowship.forEach((loc, i) => f[i].location = loc);
   START_SLOTS.sauron.forEach((loc, i) => s[i].location = loc);
+  shuffleConcealedPieces(game);
 }
 
 function makeSetupState(selection = {}) {
@@ -231,18 +232,49 @@ function piecesAt(game, region, side = null) {
   return game.pieces.filter((piece) => piece.alive && piece.location && piece.location === region && (!side || piece.side === side));
 }
 
+function isConcealed(piece) {
+  return piece.alive &&
+    piece.location &&
+    !piece.revealed &&
+    !piece.permanentReveal &&
+    !piece.tempRevealed &&
+    !piece.revealedUntilTurnEnd;
+}
+
+function isRevealedToOpponent(piece) {
+  return Boolean(piece.revealed || piece.permanentReveal || piece.tempRevealed || piece.revealedUntilTurnEnd);
+}
+
+function shuffleConcealedPieces(game) {
+  const groups = new Map();
+  for (const piece of game.pieces) {
+    if (!isConcealed(piece)) continue;
+    const key = `${piece.side}:${piece.location}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(piece);
+  }
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const shuffled = shuffle(group);
+    const positions = group.map((piece) => game.pieces.indexOf(piece)).sort((a, b) => a - b);
+    positions.forEach((position, index) => game.pieces[position] = shuffled[index]);
+  }
+}
+
 function enemyOf(side) {
   return side === SIDES.FELLOWSHIP ? SIDES.SAURON : SIDES.FELLOWSHIP;
 }
 
 function publicPiece(piece, viewer) {
-  const visible = piece.side === viewer || piece.revealed || piece.permanentReveal || !piece.alive;
+  const visible = piece.side === viewer || piece.revealed || piece.permanentReveal || piece.revealedUntilTurnEnd || !piece.alive;
   return {
     id: piece.id,
     side: piece.side,
     location: piece.location,
     alive: piece.alive,
     revealed: piece.revealed,
+    illuminated: Boolean(piece.tempRevealed || (piece.side === viewer && piece.palantirMarked)),
+    crebainMarked: Boolean(piece.permanentReveal),
     name: visible ? piece.name : "Hidden",
     strength: visible ? piece.strength : null,
     text: visible ? piece.text : null
@@ -257,10 +289,24 @@ function setupPublicPiece(game, piece, viewer) {
     location: visible ? (game.setup[piece.side].placements[piece.id] || null) : null,
     alive: piece.alive,
     revealed: false,
+    illuminated: false,
+    crebainMarked: false,
     name: visible ? piece.name : "Hidden",
     strength: visible ? piece.strength : null,
     text: visible ? piece.text : null
   };
+}
+
+function viewPieces(game, viewer, setupMode) {
+  const pieces = game.pieces.map((piece) => setupMode ? setupPublicPiece(game, piece, viewer) : publicPiece(piece, viewer));
+  const counts = {};
+  for (const piece of pieces) {
+    if (!piece.alive || !piece.location || piece.name !== "Hidden") continue;
+    const key = `${piece.side}:${piece.location}`;
+    counts[key] = (counts[key] || 0) + 1;
+    piece.hiddenIndex = counts[key];
+  }
+  return pieces;
 }
 
 export function getPrivateView(game, side) {
@@ -276,10 +322,10 @@ export function getPrivateView(game, side) {
     edges: EDGES,
     specialRoutes: SPECIAL_ROUTES,
     startSlots: START_SLOTS,
-    pieces: game.pieces.map((piece) => setupMode ? setupPublicPiece(game, piece, side) : publicPiece(piece, side)),
+    pieces: viewPieces(game, side, setupMode),
     hand: setupMode ? [] : game.hands[side],
     setup: setupView(game, side),
-    specials: setupMode ? { available: [], used: [] } : specialCardsView(game, side),
+    specials: setupMode ? setupSpecialCardsView(game) : specialCardsView(game),
     specialTargets: setupMode ? {} : specialTargets(game, side),
     enemyHandCount: game.hands[enemyOf(side)].length,
     discards: game.discards,
@@ -287,6 +333,7 @@ export function getPrivateView(game, side) {
       ...game.battle,
       fellowshipPiece: battlePiece(game, SIDES.FELLOWSHIP)?.id,
       sauronPiece: battlePiece(game, SIDES.SAURON)?.id,
+      targetOptions: visibleBattleTargetOptions(game, side),
       retreatOptions: battleRetreatOptions(game),
       cards: visibleBattleCards(game, side)
     } : null,
@@ -305,11 +352,30 @@ function setupView(game, side) {
       ready: game.setup[side].ready
     },
     opponentReady: game.setup[enemyOf(side)].ready,
+    opponentSpecialSelection: [...game.setup[enemyOf(side)].specialSelection],
     canReady: setupComplete(game, side).ok
   };
 }
 
-function specialCardsView(game, side) {
+function specialCardsView(game) {
+  return {
+    fellowship: sideSpecialCardsView(game, SIDES.FELLOWSHIP),
+    sauron: sideSpecialCardsView(game, SIDES.SAURON)
+  };
+}
+
+function setupSpecialCardsView(game) {
+  return {
+    fellowship: {
+      selected: game.setup.fellowship.specialSelection.map((id) => specialCard(SIDES.FELLOWSHIP, id))
+    },
+    sauron: {
+      selected: game.setup.sauron.specialSelection.map((id) => specialCard(SIDES.SAURON, id))
+    }
+  };
+}
+
+function sideSpecialCardsView(game, side) {
   return {
     available: game.specials[side].available.map((id) => specialCard(side, id)),
     used: game.specials[side].used.map((id) => specialCard(side, id))
@@ -349,7 +415,7 @@ function hiddenChoiceTargets(game, side) {
     .filter((piece) => piece.side === side && piece.alive && REGIONS[piece.location])
     .map((piece) => {
       counts[piece.location] = (counts[piece.location] || 0) + 1;
-      return { pieceId: piece.id, location: piece.location, label: `${REGIONS[piece.location].name} #${counts[piece.location]}` };
+      return { pieceId: piece.id, location: piece.location, index: counts[piece.location], label: `${REGIONS[piece.location].name} #${counts[piece.location]}` };
     });
 }
 
@@ -375,6 +441,13 @@ function visibleBattleCards(game, side) {
     [side]: game.battle.cards[side] || null,
     [enemyOf(side)]: visibleEnemyBattleCard(game, side, enemyOf(side))
   };
+}
+
+function visibleBattleTargetOptions(game, side) {
+  if (game.battle?.phase !== "targetChoice") return null;
+  const attacker = getPiece(game, game.battle.attacker);
+  if (attacker?.side !== side) return null;
+  return game.battle.targetOptions;
 }
 
 function visibleEnemyBattleCard(game, viewer, owner) {
@@ -504,7 +577,8 @@ export function applyAction(game, side, action) {
   if (action.type?.startsWith("setup") || ["setSpecialSelection", "placeSetupPiece", "clearSetupPiece", "clearSetupPlacements", "randomizeSetupPieces", "readySetup", "unreadySetup"].includes(action.type)) {
     return { ok: false, error: "Setup is already complete" };
   }
-  if (action.type === "move") return move(game, side, action.pieceId, action.to);
+  if (action.type === "move") return move(game, side, action.pieceId, action.to, action.target);
+  if (action.type === "chooseBattleTarget") return chooseBattleTarget(game, side, action.target);
   if (action.type === "playCard") return playCard(game, side, action.cardId);
   if (action.type === "chooseMagic") return chooseMagicReplacement(game, side, action.cardId);
   if (action.type === "cardRetreat") return resolveCardRetreat(game, side, action.to);
@@ -617,10 +691,11 @@ function startGameFromSetup(game) {
   });
   game.status = "playing";
   game.turn = SIDES.SAURON;
+  shuffleConcealedPieces(game);
   game.log.push("Game started. Sauron moves first.");
 }
 
-function move(game, side, pieceId, to) {
+function move(game, side, pieceId, to, target = null) {
   if (game.turn !== side) return { ok: false, error: "Not your turn" };
   if (game.battle) return { ok: false, error: "Resolve the battle first" };
   if (game.forcedMove?.side === side && game.forcedMove.pieceId !== pieceId) return { ok: false, error: "This character must move this turn" };
@@ -637,6 +712,7 @@ function move(game, side, pieceId, to) {
       piece.revealed = true;
       balrog.revealed = true;
       defeat(game, piece);
+      shuffleConcealedPieces(game);
       game.log.push(`Balrog defeated ${piece.name} in the Tunnel of Moria.`);
       if (game.status === "playing") endTurn(game);
       return { ok: true };
@@ -645,6 +721,7 @@ function move(game, side, pieceId, to) {
   const from = piece.location;
   const enemies = piecesAt(game, to, enemyOf(side));
   piece.location = to;
+  shuffleConcealedPieces(game);
   game.movedThisTurn = true;
   game.pendingNormalMove = null;
   if (game.forcedMove?.side === side && game.forcedMove.pieceId === pieceId) game.forcedMove = null;
@@ -652,7 +729,7 @@ function move(game, side, pieceId, to) {
   if (side === SIDES.FELLOWSHIP && piece.id === "frodo" && to === "mordor") return win(game, SIDES.FELLOWSHIP, "Frodo reached Mordor.");
   if (side === SIDES.SAURON && piecesAt(game, "shire", SIDES.SAURON).length >= 3) return win(game, SIDES.SAURON, "Three Sauron characters reached the Shire.");
   if (enemies.length) {
-    startBattle(game, piece, from);
+    startBattle(game, piece, from, target);
   } else {
     endTurn(game);
   }
@@ -708,10 +785,47 @@ function prepareGandalfSauronMagic(game) {
   game.log.push("Gandalf requires Sauron's Magic replacement to be revealed first.");
 }
 
-function startBattle(game, attacker, from = null) {
+function startBattle(game, attacker, from = null, target = null) {
   const enemies = piecesAt(game, attacker.location, enemyOf(attacker.side));
-  const hidden = enemies.filter((enemy) => !enemy.revealed);
-  const defender = hidden.length > 1 ? hidden[Math.floor(Math.random() * hidden.length)] : (hidden[0] || enemies[0]);
+  const defender = chooseDefender(game, attacker, enemies, target);
+  if (!defender) {
+    game.battle = {
+      attacker: attacker.id,
+      region: attacker.location,
+      attackerFrom: from,
+      phase: "targetChoice",
+      targetOptions: battleTargetOptions(enemies),
+      cards: {}
+    };
+    game.log.push(`${attacker.name} must choose a battle target.`);
+    return;
+  }
+  beginBattleWithDefender(game, attacker, defender, from);
+}
+
+function chooseDefender(game, attacker, enemies, target) {
+  const revealed = enemies.filter((enemy) => isRevealedToOpponent(enemy));
+  const hidden = enemies.filter((enemy) => !isRevealedToOpponent(enemy));
+  if (target?.type === "revealed") return revealed.find((enemy) => enemy.id === target.pieceId) || null;
+  if (target?.type === "hidden") return randomItem(hidden);
+  if (revealed.length && hidden.length) return null;
+  return hidden.length ? randomItem(hidden) : randomItem(revealed);
+}
+
+function battleTargetOptions(enemies) {
+  const revealed = enemies.filter((enemy) => isRevealedToOpponent(enemy));
+  const hidden = enemies.filter((enemy) => !isRevealedToOpponent(enemy));
+  return {
+    revealed: revealed.map((piece) => piece.id),
+    hidden: hidden.length
+  };
+}
+
+function randomItem(items) {
+  return items.length ? items[Math.floor(Math.random() * items.length)] : null;
+}
+
+function beginBattleWithDefender(game, attacker, defender, from = null) {
   attacker.revealed = true;
   defender.revealed = true;
   game.battle = {
@@ -748,9 +862,29 @@ function startBattle(game, attacker, from = null) {
   continueAfterOpeningAbilities(game, attacker, fPiece, sPiece);
 }
 
+function chooseBattleTarget(game, side, target) {
+  const pending = game.battle;
+  if (!pending || pending.phase !== "targetChoice") return { ok: false, error: "No battle target choice is pending" };
+  const attacker = getPiece(game, pending.attacker);
+  if (!attacker || attacker.side !== side) return { ok: false, error: "Only the attacker may choose the battle target" };
+  const enemies = piecesAt(game, pending.region, enemyOf(side));
+  const defender = chooseDefender(game, attacker, enemies, target);
+  if (!defender) return { ok: false, error: "Choose a revealed character or random hidden target" };
+  beginBattleWithDefender(game, attacker, defender, pending.attackerFrom);
+  return { ok: true };
+}
+
 function gwaihirRetreatOptions(game, fPiece) {
-  return [...new Set([...backwardDestinations(fPiece), ...sidewaysDestinations(fPiece)])]
-    .filter((region) => canRetreatTo(game, fPiece, region));
+  const backward = backwardDestinations(fPiece).filter((region) => canRetreatTo(game, fPiece, region, { blockReverseSpecial: true }));
+  const sideways = sidewaysDestinations(fPiece).filter((region) => canGwaihirRetreatSidewaysTo(game, fPiece, region));
+  return [...new Set([...backward, ...sideways])];
+}
+
+function canGwaihirRetreatSidewaysTo(game, piece, to) {
+  if (!REGIONS[to] || REGIONS[to].mountain) return false;
+  if (piecesAt(game, to, enemyOf(piece.side)).length) return false;
+  if (piecesAt(game, to, piece.side).length >= REGIONS[to].capacity) return false;
+  return true;
 }
 
 function resolveOpeningAbilitiesAfterNoRetreat(game, attacker, fPiece, sPiece) {
@@ -874,6 +1008,7 @@ function retreatFromBattle(game, side, to) {
     game.orcsFirstAttackUsed = true;
   }
   fPiece.location = to;
+  shuffleConcealedPieces(game);
   game.log.push(`${fPiece.name} retreated to ${REGIONS[to].name}.`);
   endBattle(game);
   return { ok: true };
@@ -1083,12 +1218,14 @@ function specialForwardMove(game, side, piece, to, options) {
       piece.revealed = true;
       balrog.revealed = true;
       defeat(game, piece);
+      shuffleConcealedPieces(game);
       game.log.push(`Balrog defeated ${piece.name} during Shadowfax movement.`);
       endTurn(game);
       return { ok: true };
     }
   }
   piece.location = to;
+  shuffleConcealedPieces(game);
   game.log.push(`${piece.name} moved to ${REGIONS[to].name} with a special card.`);
   return { ok: true };
 }
@@ -1101,6 +1238,7 @@ function useGandalfTheWhite(game, side) {
   gandalf.location = "fangorn";
   gandalf.revealed = false;
   gandalf.permanentReveal = false;
+  shuffleConcealedPieces(game);
   markSpecialUsed(game, side, "gandalfwhite");
   endTurn(game);
   return { ok: true };
@@ -1115,6 +1253,7 @@ function useKingRevealed(game, side, pieceId) {
   if (!aragorn?.alive) return { ok: false, error: "Aragorn has been defeated" };
   if (!target || target.side !== SIDES.SAURON || !target.alive) return { ok: false, error: "Choose a Sauron character" };
   aragorn.revealed = true;
+  aragorn.revealedUntilTurnEnd = SIDES.SAURON;
   game.forcedMove = { side: SIDES.SAURON, pieceId };
   markSpecialUsed(game, side, "kingrevealed");
   endTurn(game);
@@ -1128,6 +1267,7 @@ function useGwaihir(game, side, to) {
   if (!game.battle.retreatOptions.includes(to)) return { ok: false, error: "Illegal Gwaihir retreat" };
   markSpecialUsed(game, side, "gwaihir");
   fPiece.location = to;
+  shuffleConcealedPieces(game);
   game.log.push(`${fPiece.name} retreated to ${REGIONS[to].name} with Gwaihir.`);
   endBattle(game);
   return { ok: true };
@@ -1141,6 +1281,13 @@ function declineGwaihir(game, side) {
   const fPiece = attacker.side === SIDES.FELLOWSHIP ? attacker : defender;
   const sPiece = attacker.side === SIDES.SAURON ? attacker : defender;
   game.battle.phase = "cards";
+  const mayRetreat = canRetreatAtBattleStart(game, fPiece, sPiece);
+  if (mayRetreat) {
+    game.battle.phase = "retreat";
+    const retreatType = fPiece.id === "frodo" ? "sideways" : "backward";
+    game.battle.retreatOptions = game.battle.specialRetreatOptions || cardRetreatDestinations(game, fPiece, retreatType);
+    return { ok: true };
+  }
   continueAfterOpeningAbilities(game, attacker, fPiece, sPiece);
   return { ok: true };
 }
@@ -1165,6 +1312,7 @@ function useRecallToMordor(game, side, pieceId) {
   const piece = getPiece(game, pieceId);
   if (!piece || piece.side !== side || !piece.alive) return { ok: false, error: "Choose a Sauron character" };
   piece.location = "mordor";
+  shuffleConcealedPieces(game);
   markSpecialUsed(game, side, "recall");
   endTurn(game);
   return { ok: true };
@@ -1264,6 +1412,7 @@ function resolveCardRetreat(game, side, to) {
   if (!battle.retreatOptions.includes(to)) return { ok: false, error: "Illegal retreat" };
   const piece = getPiece(game, battle.retreatPiece);
   piece.location = to;
+  shuffleConcealedPieces(game);
   game.log.push(`${piece.name} retreated to ${REGIONS[to].name}.`);
   discardBattleCards(game);
   endBattle(game);
@@ -1315,17 +1464,17 @@ function sidewaysDestinations(piece) {
 function cardRetreatDestinations(game, piece, type) {
   const candidates = type === "backward" ? backwardDestinations(piece) : sidewaysDestinations(piece);
   return [...new Set(candidates)].filter((region) => {
-    if (!canRetreatTo(game, piece, region)) return false;
+    if (!canRetreatTo(game, piece, region, { blockReverseSpecial: type === "backward" })) return false;
     if (type === "sideways" && REGIONS[region].mountain) return false;
     return true;
   });
 }
 
-function canRetreatTo(game, piece, to) {
+function canRetreatTo(game, piece, to, options = {}) {
   if (!REGIONS[to]) return false;
   if (piecesAt(game, to, enemyOf(piece.side)).length) return false;
   if (piecesAt(game, to, piece.side).length >= REGIONS[to].capacity) return false;
-  if (isReverseSpecialRoute(piece.location, to, piece.side)) return false;
+  if (options.blockReverseSpecial && isReverseSpecialRoute(piece.location, to, piece.side)) return false;
   return true;
 }
 
@@ -1359,6 +1508,7 @@ function afterBattleDefeats(game, fPiece, sPiece, defeatedPieces) {
     defeat(game, shelob);
   } else {
     shelob.location = "gondor";
+    shuffleConcealedPieces(game);
     game.log.push("Shelob returned to Gondor.");
   }
 }
@@ -1367,6 +1517,7 @@ function endBattle(game) {
   const battle = game.battle;
   game.battle = null;
   concealRevealed(game);
+  shuffleConcealedPieces(game);
   if (game.status !== "playing") return;
   if (gameOverCheck(game)) return;
   const attacker = getPiece(game, battle.attacker);
@@ -1382,7 +1533,7 @@ function endBattle(game) {
 
 function concealRevealed(game) {
   for (const piece of game.pieces) {
-    if (piece.alive && !piece.permanentReveal) piece.revealed = false;
+    if (piece.alive && !piece.permanentReveal && !piece.tempRevealed && !piece.revealedUntilTurnEnd) piece.revealed = false;
   }
 }
 
@@ -1404,18 +1555,26 @@ function gameOverCheck(game) {
 }
 
 function endTurn(game) {
+  const endingSide = game.turn;
   game.orcsFirstAttackUsed = false;
-  clearTemporaryReveals(game);
+  clearTemporaryReveals(game, endingSide);
   game.movedThisTurn = false;
   game.pendingNormalMove = null;
   game.turn = enemyOf(game.turn);
+  shuffleConcealedPieces(game);
   if (!Object.keys(legalMoves(game, game.turn)).length) win(game, enemyOf(game.turn), `${sideName(game.turn)} has no legal move.`);
 }
 
-function clearTemporaryReveals(game) {
+function clearTemporaryReveals(game, endingSide) {
   for (const piece of game.pieces) {
-    if (piece.tempRevealed && !piece.permanentReveal) piece.revealed = false;
+    if (endingSide === SIDES.FELLOWSHIP) piece.palantirMarked = false;
+    if (piece.tempRevealed && endingSide === SIDES.SAURON) piece.palantirMarked = true;
+    if (piece.tempRevealed && !piece.permanentReveal && !piece.revealedUntilTurnEnd) piece.revealed = false;
     piece.tempRevealed = false;
+    if (piece.revealedUntilTurnEnd === endingSide) {
+      piece.revealedUntilTurnEnd = null;
+      if (!piece.permanentReveal && !piece.tempRevealed) piece.revealed = false;
+    }
   }
 }
 

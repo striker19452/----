@@ -44,13 +44,13 @@ function notify(room) {
 
 function privateRoomView(room, playerId) {
   const side = room.players.get(playerId);
-  if (!side) return null;
+  if (side === undefined) return null;
   return {
     code: room.code,
     playerId,
     side,
     version: room.version,
-    game: getPrivateView(room.game, side),
+    game: side ? getPrivateView(room.game, side) : null,
     players: {
       fellowship: [...room.players.values()].includes(SIDES.FELLOWSHIP),
       sauron: [...room.players.values()].includes(SIDES.SAURON)
@@ -65,7 +65,7 @@ async function handleApi(req, res, url) {
     const room = {
       code,
       version: 1,
-      players: new Map([[playerId, SIDES.FELLOWSHIP]]),
+      players: new Map([[playerId, null]]),
       game: createGame({ mode: "online" }),
       waiters: []
     };
@@ -80,11 +80,42 @@ async function handleApi(req, res, url) {
     const data = await body(req);
     let playerId = data.playerId;
     if (playerId && room.players.has(playerId)) return json(res, 200, privateRoomView(room, playerId));
-    if ([...room.players.values()].includes(SIDES.SAURON)) return json(res, 409, { error: "Room is full" });
+    if (room.players.size >= 2) return json(res, 409, { error: "Room is full" });
     playerId = crypto.randomUUID();
-    room.players.set(playerId, SIDES.SAURON);
+    room.players.set(playerId, null);
     notify(room);
     return json(res, 200, privateRoomView(room, playerId));
+  }
+
+  if (req.method === "POST" && url.pathname.match(/^\/api\/rooms\/[^/]+\/side$/)) {
+    const code = url.pathname.split("/")[3]?.toUpperCase();
+    const room = rooms.get(code);
+    if (!room) return json(res, 404, { error: "Room not found" });
+    const data = await body(req);
+    if (!room.players.has(data.playerId)) return json(res, 403, { error: "Unknown player" });
+    if (![SIDES.FELLOWSHIP, SIDES.SAURON].includes(data.side)) return json(res, 400, { error: "Invalid side" });
+    const currentSide = room.players.get(data.playerId);
+    if (currentSide === data.side) return json(res, 200, privateRoomView(room, data.playerId));
+    if (currentSide) return json(res, 409, { error: "Side is already locked" });
+    if (room.game.status !== "setup") return json(res, 409, { error: "Game has already started" });
+    for (const [otherPlayerId, side] of room.players.entries()) {
+      if (otherPlayerId !== data.playerId && side === data.side) return json(res, 409, { error: "Side is occupied" });
+    }
+    room.players.set(data.playerId, data.side);
+    notify(room);
+    return json(res, 200, privateRoomView(room, data.playerId));
+  }
+
+  if (req.method === "POST" && url.pathname.match(/^\/api\/rooms\/[^/]+\/restart$/)) {
+    const code = url.pathname.split("/")[3]?.toUpperCase();
+    const room = rooms.get(code);
+    if (!room) return json(res, 404, { error: "Room not found" });
+    const data = await body(req);
+    if (!room.players.has(data.playerId)) return json(res, 403, { error: "Unknown player" });
+    if (room.game.status !== "game_over") return json(res, 409, { error: "Game is not over" });
+    room.game = createGame({ mode: "online" });
+    notify(room);
+    return json(res, 200, privateRoomView(room, data.playerId));
   }
 
   if (req.method === "GET" && url.pathname.match(/^\/api\/rooms\/[^/]+$/)) {
@@ -112,7 +143,11 @@ async function handleApi(req, res, url) {
     if (!room) return json(res, 404, { error: "Room not found" });
     const data = await body(req);
     const side = room.players.get(data.playerId);
-    if (!side) return json(res, 403, { error: "Unknown player" });
+    if (side === undefined) return json(res, 403, { error: "Unknown player" });
+    if (!side) return json(res, 409, { error: "Choose a side first" });
+    if (![...room.players.values()].includes(SIDES.FELLOWSHIP) || ![...room.players.values()].includes(SIDES.SAURON)) {
+      return json(res, 409, { error: "Wait for both sides to be seated" });
+    }
     const result = applyAction(room.game, side, data.action);
     if (!result.ok) return json(res, 400, result);
     notify(room);
@@ -121,6 +156,8 @@ async function handleApi(req, res, url) {
 
   return false;
 }
+
+export { handleApi, privateRoomView, rooms };
 
 async function serveStatic(req, res, url) {
   const requested = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
@@ -134,7 +171,7 @@ async function serveStatic(req, res, url) {
       ".js": "text/javascript; charset=utf-8",
       ".mjs": "text/javascript; charset=utf-8"
     }[extname(fullPath)] || "application/octet-stream";
-    res.writeHead(200, { "content-type": type });
+    res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
     res.end(data);
   } catch {
     json(res, 404, { error: "Not found" });

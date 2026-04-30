@@ -14,12 +14,14 @@
           <p id="statusText">Local two-player</p>
         </div>
         <div class="controls">
+          <select id="languageSelect" aria-label="Language"></select>
           <button id="newLocal">New Local Game</button>
           <button id="createRoom">Create Room</button>
           <input id="roomInput" maxlength="5" placeholder="Room" />
           <button id="joinRoom">Join</button>
         </div>
       </header>
+      <section id="turnBanner" class="turnBanner" aria-live="polite"></section>
 
       <section class="table">
         <aside class="panel">
@@ -27,20 +29,24 @@
             <button id="viewFellowship">Local: Fellowship</button>
             <button id="viewSauron">Local: Sauron</button>
           </div>
-          <h2>Special Cards</h2>
+          <h2 id="specialsTitle">Special Cards</h2>
           <div id="specials" class="specials"></div>
-          <h2>Combat Cards</h2>
+          <h2 id="handTitle">Combat Cards</h2>
           <div id="hand" class="hand"></div>
-          <h2>Battle</h2>
+          <h2 id="battleTitle">Battle</h2>
           <div id="battle" class="battleBox"></div>
         </aside>
 
         <section id="board" class="board" aria-label="Game board"></section>
 
         <aside class="panel">
-          <h2>Discards</h2>
+          <details class="quickRef" open>
+            <summary id="quickRefTitle">Quick Reference</summary>
+            <div id="quickRefBody" class="quickRefBody"></div>
+          </details>
+          <h2 id="discardsTitle">Discards</h2>
           <div id="discards" class="discardBox"></div>
-          <h2>Log</h2>
+          <h2 id="logTitle">Log</h2>
           <ol id="log" class="log"></ol>
         </aside>
       </section>
@@ -51,6 +57,17 @@
         <h2 id="overlayTitle">Switch Player</h2>
         <p id="overlayText">Pass the device to the next player before entering the private view.</p>
         <button id="confirmPass">Enter View</button>
+      </div>
+    </div>
+
+    <div id="resultOverlay" class="overlay hidden">
+      <div class="overlayBox resultBox">
+        <h2 id="resultTitle">Game Over</h2>
+        <p id="resultText"></p>
+        <div class="overlayActions">
+          <button id="restartGame" class="primary">Restart</button>
+          <button id="closeResult">View Board</button>
+        </div>
       </div>
     </div>
 
