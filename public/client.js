@@ -1,4 +1,4 @@
-﻿import { createGame, getPrivateView, applyAction, SIDES } from "./game.mjs";
+import { createGame, getPrivateView, applyAction, SIDES } from "./game.mjs";
 import {
   LANGUAGES,
   getLanguage,
@@ -256,7 +256,7 @@ function battleActor(view) {
     const attacker = view.pieces.find((piece) => piece.id === battle.attacker);
     return attacker?.side || null;
   }
-  if (battle.phase === "gwaihir" || battle.phase === "retreat" || battle.phase === "samReplace") return SIDES.FELLOWSHIP;
+  if (battle.phase === "gwaihir" || battle.phase === "retreat" || battle.phase === "samReplace" || battle.phase === "samBoost") return SIDES.FELLOWSHIP;
   if (battle.phase === "magic") return battle.magicPending?.[0] || null;
   if (battle.phase === "saruman") return SIDES.SAURON;
   if (battle.phase === "cardRetreat") return battle.retreatSide;
@@ -273,7 +273,7 @@ function battleActionDetail(view) {
   if (phase === "cards") return t("cardsDetail");
   if (phase === "magic") return t("magicDetail");
   if (phase === "retreat" || phase === "cardRetreat") return t("retreatDetail");
-  if (phase === "samReplace") return t("samDetail");
+  if (phase === "samReplace" || phase === "samBoost") return t("samDetail");
   if (phase === "saruman") return t("sarumanDetail");
   if (phase === "gwaihir") return t("gwaihirDetail");
   return "";
@@ -735,6 +735,22 @@ function renderBattle(view) {
     el.battle.append(actions);
     return;
   }
+  if (view.battle.phase === "samBoost") {
+    el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("samBoostPrompt")}`;
+    const actions = document.createElement("div");
+    actions.className = "battleActions";
+    const reveal = document.createElement("button");
+    reveal.textContent = t("revealFrodo");
+    reveal.disabled = view.viewer !== SIDES.FELLOWSHIP;
+    reveal.addEventListener("click", () => submitAction({ type: "revealFrodoForSam" }));
+    const decline = document.createElement("button");
+    decline.textContent = t("doNotReveal");
+    decline.disabled = view.viewer !== SIDES.FELLOWSHIP;
+    decline.addEventListener("click", () => submitAction({ type: "declineSamBoost" }));
+    actions.append(reveal, decline);
+    el.battle.append(actions);
+    return;
+  }
   if (view.battle.phase === "magic") {
     const pending = view.battle.magicPending?.[0];
     el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("mustReplaceMagic", { side: sideLabel(pending) })}`;
@@ -916,6 +932,7 @@ function localBattleWaitingSide() {
   if (battle.phase === "gwaihir") return SIDES.FELLOWSHIP;
   if (battle.phase === "retreat") return SIDES.FELLOWSHIP;
   if (battle.phase === "samReplace") return SIDES.FELLOWSHIP;
+  if (battle.phase === "samBoost") return SIDES.FELLOWSHIP;
   if (battle.phase === "magic") return battle.magicPending?.[0] || null;
   if (battle.phase === "saruman") return SIDES.SAURON;
   if (battle.phase === "cardRetreat") return battle.retreatSide;

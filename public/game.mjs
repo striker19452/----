@@ -586,6 +586,8 @@ export function applyAction(game, side, action) {
   if (action.type === "declineRetreat") return declineRetreat(game, side);
   if (action.type === "replaceWithSam") return replaceFrodoWithSam(game, side);
   if (action.type === "declineSam") return declineSamReplacement(game, side);
+  if (action.type === "revealFrodoForSam") return revealFrodoForSam(game, side);
+  if (action.type === "declineSamBoost") return declineSamBoost(game, side);
   if (action.type === "sarumanNoCards") return sarumanNoCards(game, side);
   if (action.type === "sarumanUseCards") return sarumanUseCards(game, side);
   if (action.type === "useSpecial") return useSpecial(game, side, action);
@@ -852,6 +854,11 @@ function beginBattleWithDefender(game, attacker, defender, from = null) {
     game.battle.samReplacement = true;
     return;
   }
+  if (canSamRevealFrodo(game, attacker, fPiece, sPiece)) {
+    game.battle.phase = "samBoost";
+    game.battle.samBoostChoice = true;
+    return;
+  }
   const mayRetreat = canRetreatAtBattleStart(game, fPiece, sPiece);
   if (mayRetreat) {
     game.battle.phase = "retreat";
@@ -911,12 +918,20 @@ function canSamReplaceFrodo(game, attacker, fPiece, sPiece) {
     sam.location === fPiece.location;
 }
 
+function canSamRevealFrodo(game, attacker, fPiece, sPiece) {
+  return sPiece.id !== "warg" &&
+    fPiece.id === "sam" &&
+    attacker.side === SIDES.SAURON &&
+    piecesAt(game, fPiece.location, SIDES.FELLOWSHIP).some((piece) => piece.id !== "sam");
+}
+
 function replaceFrodoWithSam(game, side) {
   if (!game.battle || game.battle.phase !== "samReplace") return { ok: false, error: "Sam replacement is not pending" };
   if (side !== SIDES.FELLOWSHIP) return { ok: false, error: "Only Fellowship can choose Sam replacement" };
   const sam = getPiece(game, "sam");
   sam.revealed = true;
   game.battle.defender = "sam";
+  boostSamForBattle(game, sam);
   game.battle.phase = "cards";
   game.log.push("Sam replaced Frodo in battle.");
   const attacker = getPiece(game, game.battle.attacker);
@@ -940,6 +955,40 @@ function declineSamReplacement(game, side) {
     return { ok: true };
   }
   continueAfterOpeningAbilities(game, attacker, defender, sPiece);
+  return { ok: true };
+}
+
+function revealFrodoForSam(game, side) {
+  if (!game.battle || game.battle.phase !== "samBoost") return { ok: false, error: "Sam strength choice is not pending" };
+  if (side !== SIDES.FELLOWSHIP) return { ok: false, error: "Only Fellowship can reveal Frodo" };
+  const sam = battlePiece(game, SIDES.FELLOWSHIP);
+  const frodo = getPiece(game, "frodo");
+  if (!sam || sam.id !== "sam" || !frodo?.alive || frodo.location !== sam.location) return { ok: false, error: "Frodo is not available" };
+  frodo.revealed = true;
+  boostSamForBattle(game, sam);
+  game.battle.phase = "cards";
+  game.log.push("Frodo was revealed; Sam fights with strength 5.");
+  const attacker = getPiece(game, game.battle.attacker);
+  const sPiece = battlePiece(game, SIDES.SAURON);
+  continueAfterOpeningAbilities(game, attacker, sam, sPiece);
+  return { ok: true };
+}
+
+function boostSamForBattle(game, sam) {
+  if (!game.battle?.samBoosted) game.battle.samOriginalStrength = sam.strength;
+  sam.strength = 5;
+  game.battle.samBoosted = true;
+}
+
+function declineSamBoost(game, side) {
+  if (!game.battle || game.battle.phase !== "samBoost") return { ok: false, error: "Sam strength choice is not pending" };
+  if (side !== SIDES.FELLOWSHIP) return { ok: false, error: "Only Fellowship can decline Sam strength" };
+  const sam = battlePiece(game, SIDES.FELLOWSHIP);
+  game.battle.phase = "cards";
+  game.log.push("Fellowship did not reveal Frodo for Sam.");
+  const attacker = getPiece(game, game.battle.attacker);
+  const sPiece = battlePiece(game, SIDES.SAURON);
+  continueAfterOpeningAbilities(game, attacker, sam, sPiece);
   return { ok: true };
 }
 
@@ -1398,10 +1447,9 @@ function compareBattleStrengths(game, attacker, fPiece, sPiece, fCard, sCard, te
 
   let fScore = fPiece.strength + fCardValue;
   let sScore = sPiece.strength + sCardValue;
-  if (fPiece.id === "sam" && !fellowshipTextIgnoredByWarg(game) && getPiece(game, "frodo")?.location === fPiece.location) fScore = 5 + fCardValue;
+  if (fPiece.id === "sam" && game.battle?.samBoosted) fScore = fPiece.strength + fCardValue;
   if (fScore > sScore) return { defeated: [sPiece] };
   if (sScore > fScore) return { defeated: [fPiece] };
-  if (sPiece.id === "balrog") return { defeated: [fPiece] };
   return { defeated: [fPiece, sPiece] };
 }
 
@@ -1515,6 +1563,7 @@ function afterBattleDefeats(game, fPiece, sPiece, defeatedPieces) {
 
 function endBattle(game) {
   const battle = game.battle;
+  restoreSamBoost(game, battle);
   game.battle = null;
   concealRevealed(game);
   shuffleConcealedPieces(game);
@@ -1529,6 +1578,12 @@ function endBattle(game) {
     }
   }
   endTurn(game);
+}
+
+function restoreSamBoost(game, battle) {
+  if (!battle?.samBoosted) return;
+  const sam = getPiece(game, "sam");
+  if (sam && typeof battle.samOriginalStrength === "number") sam.strength = battle.samOriginalStrength;
 }
 
 function concealRevealed(game) {

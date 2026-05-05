@@ -488,6 +488,53 @@ function forceBattleGame() {
 {
   const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const balrog = game.pieces.find((piece) => piece.id === "balrog");
+  frodo.location = "eregion";
+  frodo.revealed = true;
+  sam.location = "eregion";
+  balrog.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "balrog", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "frodo" } }).ok, true);
+  assert.equal(game.battle.phase, "samReplace");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "replaceWithSam" }).ok, true);
+  assert.equal(sam.strength, 5);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "sam").strength, 5);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f5" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s4" }).ok, true);
+  assert.equal(sam.alive, true);
+  assert.equal(balrog.alive, false);
+  assert.equal(sam.strength, 2);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const balrog = game.pieces.find((piece) => piece.id === "balrog");
+  frodo.location = "eregion";
+  frodo.revealed = true;
+  sam.location = "eregion";
+  balrog.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "balrog", to: "eregion" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "frodo" } }).ok, true);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "replaceWithSam" }).ok, true);
+  assert.equal(sam.strength, 5);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
+  assert.equal(sam.alive, false);
+  assert.equal(balrog.alive, false);
+  assert.equal(sam.strength, 2);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
   const pippin = game.pieces.find((piece) => piece.id === "pippin");
   const warg = game.pieces.find((piece) => piece.id === "warg");
   pippin.location = "eregion";
@@ -560,6 +607,102 @@ function forceBattleGame() {
   assert.equal(game.battle.phase, "targetChoice");
   assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "hidden" } }).ok, true);
   assert.equal(game.battle.defender, "sam");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
+  assert.equal(sam.alive, false);
+  assert.equal(warg.alive, false);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const balrog = game.pieces.find((piece) => piece.id === "balrog");
+  sam.location = "eregion";
+  sam.revealed = true;
+  frodo.location = "eregion";
+  balrog.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "balrog", to: "eregion" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "sam" } }).ok, true);
+  assert.equal(game.battle.phase, "samBoost");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "revealFrodoForSam" }).ok, true);
+  assert.equal(sam.strength, 5);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "sam").strength, 5);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
+  assert.equal(sam.alive, false);
+  assert.equal(balrog.alive, false);
+  assert.equal(sam.strength, 2);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const nazgul = game.pieces.find((piece) => piece.id === "flyingnazgul");
+  sam.location = "eregion";
+  sam.revealed = true;
+  frodo.location = "eregion";
+  nazgul.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "flyingnazgul", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.deepEqual(game.battle.targetOptions.revealed, ["sam"]);
+  assert.equal(game.battle.targetOptions.hidden, 1);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "sam" } }).ok, true);
+  assert.equal(game.battle.phase, "samBoost");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "revealFrodoForSam" }).ok, true);
+  assert.equal(game.battle.samBoosted, true);
+  assert.equal(frodo.revealed, true);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "sam").strength, 5);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
+  assert.equal(sam.alive, true);
+  assert.equal(nazgul.alive, false);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const merry = game.pieces.find((piece) => piece.id === "merry");
+  const nazgul = game.pieces.find((piece) => piece.id === "flyingnazgul");
+  sam.location = "eregion";
+  sam.revealed = true;
+  merry.location = "eregion";
+  frodo.location = "shire";
+  nazgul.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "flyingnazgul", to: "eregion" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "sam" } }).ok, true);
+  assert.equal(game.battle.phase, "samBoost");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "revealFrodoForSam" }).ok, false);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "declineSamBoost" }).ok, true);
+  assert.equal(getPrivateView(game, SIDES.SAURON).pieces.find((piece) => piece.id === "sam").strength, 2);
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
+  assert.equal(sam.alive, false);
+  assert.equal(nazgul.alive, true);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  sam.location = "eregion";
+  sam.revealed = true;
+  frodo.location = "eregion";
+  warg.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "warg", to: "eregion" }).ok, true);
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "sam" } }).ok, true);
+  assert.equal(game.battle.phase, "cards");
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
   assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
   assert.equal(sam.alive, false);
