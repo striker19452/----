@@ -1,4 +1,5 @@
 import { createGame, getPrivateView, applyAction, SIDES } from "./game.mjs";
+import { chooseAiAction } from "./ai.mjs";
 import {
   LANGUAGES,
   getLanguage,
@@ -21,9 +22,23 @@ const state = {
   viewSide: null,
   pendingViewSide: null,
   selectedPiece: null,
+  infoPieceId: null,
+  infoCard: null,
   online: null,
+  computer: null,
+  aiTimer: null,
   polling: false,
-  dismissedResultGameId: null
+  dismissedResultGameId: null,
+  seenMoveActionId: null,
+  moveAnimationTimer: null,
+  animatingMove: false,
+  playback: {
+    seenBatchId: 0,
+    events: [],
+    index: -1,
+    activeEvent: null,
+    timer: null
+  }
 };
 
 const el = {
@@ -32,6 +47,9 @@ const el = {
   board: document.querySelector("#board"),
   hand: document.querySelector("#hand"),
   battle: document.querySelector("#battle"),
+  characterInfo: document.querySelector("#characterInfo"),
+  cardInfo: document.querySelector("#cardInfo"),
+  defeatedPieces: document.querySelector("#defeatedPieces"),
   turnBanner: document.querySelector("#turnBanner"),
   specials: document.querySelector("#specials"),
   discards: document.querySelector("#discards"),
@@ -39,6 +57,8 @@ const el = {
   quickRefTitle: document.querySelector("#quickRefTitle"),
   quickRefBody: document.querySelector("#quickRefBody"),
   newLocal: document.querySelector("#newLocal"),
+  computerFellowship: document.querySelector("#computerFellowship"),
+  computerSauron: document.querySelector("#computerSauron"),
   createRoom: document.querySelector("#createRoom"),
   joinRoom: document.querySelector("#joinRoom"),
   roomInput: document.querySelector("#roomInput"),
@@ -54,6 +74,38 @@ const el = {
   restartGame: document.querySelector("#restartGame"),
   closeResult: document.querySelector("#closeResult")
 };
+
+const portraits = {
+  loaded: false,
+  image: null,
+  byKey: new Map()
+};
+
+const cardArt = {
+  image: null,
+  byKey: new Map()
+};
+
+fetch("/resources/cha_split.json")
+  .then((response) => response.ok ? response.json() : null)
+  .then((data) => {
+    portraits.image = data?.image || null;
+    for (const item of data?.characters || []) portraits.byKey.set(item.key, item);
+    portraits.loaded = true;
+    render();
+  })
+  .catch(() => {
+    portraits.loaded = true;
+  });
+
+fetch("/resources/card_split.json")
+  .then((response) => response.ok ? response.json() : null)
+  .then((data) => {
+    cardArt.image = data?.image || null;
+    for (const item of data?.cards || []) cardArt.byKey.set(item.key, item);
+    render();
+  })
+  .catch(() => {});
 
 function currentView() {
   if (state.mode === "online") {
@@ -73,6 +125,26 @@ function currentView() {
       legalMoves: {},
       log: []
     };
+  }
+  if (state.mode === "computer") {
+    if (!state.computer?.humanSide) {
+      return {
+        status: "lobby",
+        viewer: null,
+        turn: null,
+        regions: {},
+        pieces: [],
+        hand: [],
+        setup: null,
+        specials: { fellowship: { available: [], used: [], selected: [] }, sauron: { available: [], used: [], selected: [] } },
+        specialTargets: {},
+        discards: { fellowship: [], sauron: [] },
+        battle: null,
+        legalMoves: {},
+        log: []
+      };
+    }
+    return getPrivateView(state.localGame, state.computer.humanSide);
   }
   return getPrivateView(state.localGame, state.viewSide || state.localGame.turn);
 }
@@ -102,10 +174,11 @@ function render() {
   renderStaticText();
   document.body.dataset.viewer = view.viewer || "hidden";
   document.body.dataset.turn = view.turn;
-  const modeText = state.mode === "online" ? `${t("room")} ${state.online.code}` : t("localMode");
+  const modeText = modeLabel();
   const turnText = statusText(view);
   const viewerText = onlineViewerText(view);
   el.status.textContent = `${viewerText} - ${modeText} - ${turnText}`;
+  scheduleEventPlayback(view);
   renderTurnBanner(view);
   if (view.status === "lobby") {
     renderLobby();
@@ -115,17 +188,80 @@ function render() {
   renderSpecials(view);
   renderHand(view);
   renderBattle(view);
+  renderCharacterInfo(view);
+  renderCardInfo(view);
+  renderDefeatedPieces(view);
   renderDiscards(view);
   renderLog(view);
   renderResultOverlay(view);
+  scheduleComputerTurn();
+}
+
+function modeLabel() {
+  if (state.mode === "online") return `${t("room")} ${state.online.code}`;
+  if (state.mode === "computer") return t("computerMode");
+  return t("localMode");
+}
+
+function scheduleEventPlayback(view) {
+  if (!view.viewer || !Array.isArray(view.lastEvents) || !view.lastEvents.length) return;
+  if (state.playback.seenBatchId === view.lastEventBatchId || state.playback.events.length) return;
+  state.playback.seenBatchId = view.lastEventBatchId;
+  state.playback.events = view.lastEvents.filter((event) => event.type !== "move" && event.type !== "specialMove");
+  state.playback.index = -1;
+  if (!state.playback.events.length) return;
+  const waitForMove = view.lastAction?.type === "pieceMoved" && view.lastAction.id !== state.seenMoveActionId;
+  state.playback.timer = setTimeout(advanceEventPlayback, waitForMove ? 780 : 0);
+}
+
+function advanceEventPlayback() {
+  if (state.playback.timer) clearTimeout(state.playback.timer);
+  state.playback.index += 1;
+  state.playback.activeEvent = state.playback.events[state.playback.index] || null;
+  if (!state.playback.activeEvent) {
+    state.playback.events = [];
+    state.playback.index = -1;
+    state.playback.timer = null;
+    render();
+    return;
+  }
+  state.playback.timer = setTimeout(advanceEventPlayback, eventDuration(state.playback.activeEvent));
+  render();
+}
+
+function eventDuration(event) {
+  if (event.type === "defeat") return 900;
+  if (event.type === "cardReveal") return 950;
+  if (event.type === "battleStart" || event.type === "reveal") return 780;
+  return 720;
+}
+
+function playbackActive() {
+  return Boolean(state.playback.activeEvent || state.playback.events.length);
+}
+
+function clearEventPlayback() {
+  if (state.playback.timer) clearTimeout(state.playback.timer);
+  state.playback = {
+    seenBatchId: state.playback.seenBatchId,
+    events: [],
+    index: -1,
+    activeEvent: null,
+    timer: null
+  };
 }
 
 function renderStaticText() {
   el.newLocal.textContent = t("newLocal");
+  el.computerFellowship.textContent = t("computerFellowship");
+  el.computerSauron.textContent = t("computerSauron");
   el.createRoom.textContent = t("createRoom");
   el.roomInput.placeholder = t("roomPlaceholder");
   el.joinRoom.textContent = t("join");
   document.querySelector("#specialsTitle").textContent = t("specialCards");
+  document.querySelector("#characterTitle").textContent = t("character");
+  document.querySelector("#cardInfoTitle").textContent = t("cardInfo");
+  document.querySelector("#defeatedTitle").textContent = t("defeated");
   document.querySelector("#handTitle").textContent = t("combatCards");
   document.querySelector("#battleTitle").textContent = t("battle");
   document.querySelector("#discardsTitle").textContent = t("discards");
@@ -181,6 +317,11 @@ function quickReferenceData() {
 }
 
 function renderTurnBanner(view) {
+  if (state.playback.activeEvent) {
+    el.turnBanner.className = `turnBanner active event ${state.playback.activeEvent.piece?.side || state.playback.activeEvent.attacker?.side || ""}`;
+    el.turnBanner.innerHTML = `<strong>${t("eventPlaybackTitle")}</strong><span>${eventMessage(state.playback.activeEvent, view)}</span>`;
+    return;
+  }
   const info = turnBannerState(view);
   el.turnBanner.className = `turnBanner ${info.kind} ${info.side || ""}`;
   el.turnBanner.innerHTML = `<strong>${info.title}</strong><span>${info.detail}</span>`;
@@ -283,14 +424,17 @@ function statusText(view) {
   if (view.status === "lobby") return t("chooseSide");
   if (view.status === "setup") {
     if (state.mode === "online" && view.setup?.own.ready) return t("waitingSetup", { side: sideLabel(enemyOf(view.viewer)) });
+    if (state.mode === "computer" && computerCanAct()) return t("computerThinking");
     return t("setup");
   }
   if (view.status === "game_over") return `${sideLabel(view.winner)} ${t("victory")}: ${view.reason}`;
   if (state.mode === "online" && view.turn !== view.viewer) return t("waitingMove", { side: sideLabel(view.turn) });
+  if (state.mode === "computer" && computerCanAct()) return t("computerThinking");
   return t("toMove", { side: sideLabel(view.turn) });
 }
 
 function onlineViewerText(view) {
+  if (state.mode === "computer") return state.computer?.humanSide ? t("yourSide", { side: sideLabel(state.computer.humanSide) }) : t("noSide");
   if (state.mode !== "online") return view.viewer ? t("view", { side: sideLabel(view.viewer) }) : t("waitingOpponent");
   const side = state.online?.side ? t("yourSide", { side: sideLabel(state.online.side) }) : t("noSide");
   const f = state.online?.players?.fellowship ? t("seatedF") : t("emptyF");
@@ -315,24 +459,31 @@ function renderBoard(view) {
     el.board.append(rowEl);
   }
   renderSpecialRoutes(view);
+  scheduleMoveAnimation(view);
 }
 
 function renderLobby() {
   el.board.innerHTML = "";
   const box = document.createElement("section");
   box.className = "lobbyBox";
-  box.innerHTML = `<h2>${t("chooseSideTitle")}</h2><p>${t("room")} ${state.online.code}</p>`;
+  box.innerHTML = `<h2>${t("chooseSideTitle")}</h2><p>${state.mode === "online" ? `${t("room")} ${state.online.code}` : t("computerMode")}</p>`;
   for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
     const button = document.createElement("button");
-    button.textContent = state.online.players?.[side] ? t("occupiedSide", { side: sideLabel(side) }) : t("chooseSideButton", { side: sideLabel(side) });
-    button.disabled = Boolean(state.online.players?.[side]);
-    button.addEventListener("click", () => chooseOnlineSide(side));
+    if (state.mode === "online") {
+      button.textContent = state.online.players?.[side] ? t("occupiedSide", { side: sideLabel(side) }) : t("chooseSideButton", { side: sideLabel(side) });
+      button.disabled = Boolean(state.online.players?.[side]);
+      button.addEventListener("click", () => chooseOnlineSide(side));
+    } else {
+      button.textContent = t("chooseHumanSideButton", { side: sideLabel(side) });
+      button.addEventListener("click", () => chooseComputerSide(side));
+    }
     box.append(button);
   }
   el.board.append(box);
   el.specials.innerHTML = "";
   el.hand.innerHTML = "";
   el.battle.textContent = t("chooseSideBattle");
+  el.defeatedPieces.innerHTML = "";
   el.discards.innerHTML = "";
   el.log.innerHTML = "";
 }
@@ -464,6 +615,7 @@ function regionBox(view, region) {
   const pieces = document.createElement("div");
   pieces.className = "pieces";
   for (const piece of regionPieces) pieces.append(pieceButton(view, piece));
+  for (const piece of playbackGhostPieces(region.id)) pieces.append(eventGhostButton(piece));
   box.append(header, pieces);
   if (view.status === "setup" && setupCanPlace(view, region.id)) {
     box.classList.add("destination");
@@ -472,9 +624,26 @@ function regionBox(view, region) {
   const selectedMoves = view.status !== "setup" && state.selectedPiece ? view.legalMoves[state.selectedPiece] || [] : [];
   if (selectedMoves.includes(region.id)) {
     box.classList.add("destination");
-    box.addEventListener("click", () => submitAction({ type: "move", pieceId: state.selectedPiece, to: region.id }));
+    box.addEventListener("click", () => {
+      if (!state.animatingMove && !playbackActive()) submitAction({ type: "move", pieceId: state.selectedPiece, to: region.id });
+    });
   }
   return box;
+}
+
+function playbackGhostPieces(regionId) {
+  const event = state.playback.activeEvent;
+  if (!event || event.type !== "defeat" || event.locationBeforeDefeat !== regionId) return [];
+  return [event.piece].filter(Boolean);
+}
+
+function eventGhostButton(piece) {
+  const button = document.createElement("button");
+  button.className = `piece ${piece.side} eventGhost eventDefeated`;
+  button.disabled = true;
+  const power = piece.strength === null ? "?" : piece.strength;
+  button.innerHTML = `<strong>${power}</strong><span>${pieceName(piece)}</span>`;
+  return button;
 }
 
 function regionMarker(view, region) {
@@ -497,20 +666,206 @@ function setupCanPlace(view, regionId) {
 function pieceButton(view, piece) {
   const button = document.createElement("button");
   button.className = `piece ${piece.side}`;
+  button.dataset.piece = piece.id;
   if (state.selectedPiece === piece.id) button.classList.add("selected");
   if (piece.illuminated) button.classList.add("illuminated");
   if (piece.crebainMarked) button.classList.add("crebainMarked");
+  applyEventPieceClasses(button, piece);
   const power = piece.strength === null ? "?" : piece.strength;
   button.innerHTML = `<strong>${power}</strong><span>${pieceName(piece)}</span>`;
   button.title = `${piece.illuminated ? t("palantirIlluminated") : ""}${piece.crebainMarked ? t("crebainMarked") : ""}${pieceText(piece)}`;
-  const canAct = piece.side === view.viewer && ((view.status === "setup" && !view.setup?.own.ready) || (view.turn === view.viewer && !view.battle && view.status === "playing"));
-  button.disabled = !canAct;
+  const canAct = !playbackActive() && !state.animatingMove && piece.side === view.viewer && ((view.status === "setup" && !view.setup?.own.ready) || (view.turn === view.viewer && !view.battle && view.status === "playing"));
+  if (!canAct) button.classList.add("inspectOnly");
   button.addEventListener("click", (event) => {
     event.stopPropagation();
-    if (view.status === "setup" || view.legalMoves[piece.id]) state.selectedPiece = state.selectedPiece === piece.id ? null : piece.id;
+    state.infoPieceId = piece.id;
+    if (canAct && (view.status === "setup" || view.legalMoves[piece.id])) state.selectedPiece = state.selectedPiece === piece.id ? null : piece.id;
     render();
   });
   return button;
+}
+
+function applyEventPieceClasses(button, piece) {
+  const event = state.playback.activeEvent;
+  if (!event) return;
+  const focusIds = eventPieceIds(event);
+  if (focusIds.includes(piece.id)) button.classList.add("eventFocus");
+  if (event.type === "reveal" && focusIds.includes(piece.id)) button.classList.add("eventRevealed");
+  if (event.type === "defeat" && event.piece?.id === piece.id) button.classList.add("eventDefeated");
+}
+
+function eventPieceIds(event) {
+  return [
+    event.piece?.id,
+    event.attacker?.id,
+    event.defender?.id,
+    event.source?.id,
+    ...(event.pieces || []).map((piece) => piece.id),
+    ...(event.targets || []).map((piece) => piece.id),
+    ...(event.defeated || []).map((piece) => piece.id)
+  ].filter(Boolean);
+}
+
+function renderCharacterInfo(view) {
+  const piece = view.pieces.find((item) => item.id === state.infoPieceId);
+  if (!piece) {
+    el.characterInfo.innerHTML = `<p>${t("chooseCharacter")}</p>`;
+    return;
+  }
+  const isHidden = piece.name === "Hidden";
+  const name = pieceName(piece);
+  const text = pieceText(piece);
+  const portrait = !isHidden ? portraits.byKey.get(piece.id) : null;
+  const portraitWidth = 74;
+  const portraitScale = portrait ? portraitWidth / portrait.width : 1;
+  const spriteWidth = portraits.image ? portraits.image.columns * portraitWidth : portraitWidth;
+  const portraitStyle = portrait
+    ? ` style="background-image: url('/resources/characters.png'); --avatar-x: -${Math.round(portrait.x * portraitScale)}px; --avatar-y: -${Math.round(portrait.y * portraitScale)}px; --sprite-width: ${spriteWidth}px;"`
+    : "";
+  const strength = piece.strength === null ? "?" : piece.strength;
+  el.characterInfo.innerHTML = `
+    <div class="characterPortrait ${piece.side}${portrait ? "" : " hiddenPortrait"}"${portraitStyle}>${portrait ? "" : "?"}</div>
+    <div class="characterMeta">
+      <strong>${name}</strong>
+      <span>${sideLabel(piece.side)} · ${t("characterStrength", { value: strength })}</span>
+    </div>
+    <p>${isHidden ? t("hiddenPieceInfo") : text}</p>
+  `;
+}
+
+function renderDefeatedPieces(view) {
+  el.defeatedPieces.innerHTML = "";
+  for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
+    const defeated = view.pieces.filter((piece) => piece.side === side && !piece.alive);
+    const group = document.createElement("div");
+    group.className = `defeatedGroup ${side}`;
+    const title = document.createElement("strong");
+    title.textContent = sideLabel(side);
+    group.append(title);
+    const list = document.createElement("div");
+    list.className = "defeatedList";
+    if (!defeated.length) {
+      const empty = document.createElement("span");
+      empty.className = "emptyDefeated";
+      empty.textContent = t("none");
+      list.append(empty);
+    }
+    for (const piece of defeated) list.append(defeatedPieceButton(piece));
+    group.append(list);
+    el.defeatedPieces.append(group);
+  }
+}
+
+function defeatedPieceButton(piece) {
+  const button = document.createElement("button");
+  button.className = `defeatedPiece ${piece.side}`;
+  if (state.infoPieceId === piece.id) button.classList.add("selectedDefeated");
+  button.innerHTML = `<strong>${piece.strength ?? "?"}</strong><span>${pieceName(piece)}</span>`;
+  button.title = pieceText(piece);
+  button.addEventListener("click", () => {
+    state.infoPieceId = piece.id;
+    render();
+  });
+  return button;
+}
+
+function scheduleMoveAnimation(view) {
+  const action = view.lastAction;
+  if (!view.viewer || action?.type !== "pieceMoved" || action.id === state.seenMoveActionId) return;
+  if (!Array.isArray(action.path) || action.path.length < 2) return;
+  state.seenMoveActionId = action.id;
+  requestAnimationFrame(() => playMoveAnimation(view, action));
+}
+
+function playMoveAnimation(view, action) {
+  clearMoveAnimation();
+  const regions = action.path
+    .map((regionId) => el.board.querySelector(`[data-region="${regionId}"]`))
+    .filter(Boolean);
+  if (regions.length < 2) return;
+  state.animatingMove = true;
+  el.board.dataset.moveSide = action.side;
+  regions.forEach((region) => region.classList.add("movePath"));
+  regions[0].classList.add("moveFrom");
+  regions[regions.length - 1].classList.add("moveTo");
+  drawMoveTrail(regions);
+  animateMovingPiece(view, action, regions[0], regions[regions.length - 1]);
+  state.moveAnimationTimer = setTimeout(clearMoveAnimation, 760);
+}
+
+function clearMoveAnimation() {
+  if (state.moveAnimationTimer) clearTimeout(state.moveAnimationTimer);
+  state.moveAnimationTimer = null;
+  state.animatingMove = false;
+  delete el.board.dataset.moveSide;
+  el.board.querySelectorAll(".movePath, .moveFrom, .moveTo").forEach((node) => {
+    node.classList.remove("movePath", "moveFrom", "moveTo");
+  });
+  el.board.querySelectorAll(".moveOverlay, .moveGhost").forEach((node) => node.remove());
+  el.board.querySelectorAll(".piece.moving").forEach((node) => {
+    node.classList.remove("moving");
+    node.style.transform = "";
+  });
+}
+
+function drawMoveTrail(regions) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.classList.add("moveOverlay");
+  svg.setAttribute("aria-hidden", "true");
+  svg.setAttribute("viewBox", `0 0 ${el.board.scrollWidth} ${el.board.scrollHeight}`);
+  svg.setAttribute("width", el.board.scrollWidth);
+  svg.setAttribute("height", el.board.scrollHeight);
+  const points = regions.map(regionCenter);
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    line.setAttribute("x1", points[i].x);
+    line.setAttribute("y1", points[i].y);
+    line.setAttribute("x2", points[i + 1].x);
+    line.setAttribute("y2", points[i + 1].y);
+    line.classList.add("moveTrail");
+    svg.append(line);
+  }
+  el.board.prepend(svg);
+}
+
+function animateMovingPiece(view, action, fromRegion, toRegion) {
+  const finalPiece = el.board.querySelector(`[data-piece="${action.pieceId}"]`);
+  const moving = finalPiece || makeMoveGhost(view, action, toRegion);
+  if (!moving) return;
+  const from = regionCenter(fromRegion);
+  const to = regionCenter(toRegion);
+  const dx = from.x - to.x;
+  const dy = from.y - to.y;
+  moving.classList.add("moving");
+  moving.animate([
+    { transform: `translate(${dx}px, ${dy}px) scale(1.04)`, opacity: 0.9 },
+    { transform: "translate(0, 0) scale(1.04)", opacity: 1 }
+  ], {
+    duration: 620,
+    easing: "cubic-bezier(.2,.8,.2,1)"
+  });
+}
+
+function makeMoveGhost(view, action, toRegion) {
+  const piece = view.pieces.find((item) => item.id === action.pieceId);
+  if (!piece) return null;
+  const ghost = document.createElement("button");
+  ghost.className = `piece ${action.side} moveGhost`;
+  ghost.disabled = true;
+  const power = piece.strength === null ? "?" : piece.strength;
+  ghost.innerHTML = `<strong>${power}</strong><span>${pieceName(piece)}</span>`;
+  const boardRect = el.board.getBoundingClientRect();
+  const target = localRect(toRegion, boardRect);
+  ghost.style.left = `${target.cx - 33}px`;
+  ghost.style.top = `${target.cy - 16}px`;
+  el.board.append(ghost);
+  return ghost;
+}
+
+function regionCenter(region) {
+  const boardRect = el.board.getBoundingClientRect();
+  const rect = localRect(region, boardRect);
+  return { x: rect.cx, y: rect.cy };
 }
 
 function renderSpecials(view) {
@@ -653,20 +1008,34 @@ function renderHand(view) {
   for (const card of view.hand) {
     const button = document.createElement("button");
     button.className = "card";
+    if (state.infoCard?.id === card.id) button.classList.add("selectedCard");
     button.innerHTML = `<strong>${cardName(card)}</strong><span>${card.kind === "number" ? t("strength", { value: card.value }) : t("text")}</span>`;
     button.title = cardText(card);
-    const gandalfWait = view.battle?.phase === "cards" &&
-      view.battle.fellowshipPiece === "gandalf" &&
-      view.battle.sauronPiece !== "warg" &&
-      !view.battle.cards.sauron &&
-      view.viewer === SIDES.FELLOWSHIP;
-    button.disabled = !view.battle || view.battle.phase !== "cards" || view.battle.cards[view.viewer] || gandalfWait || view.status !== "playing";
-    button.addEventListener("click", () => submitAction({ type: "playCard", cardId: card.id }));
+    if (!canPlayCombatCard(view)) button.classList.add("inspectOnly");
+    button.addEventListener("click", () => {
+      state.infoCard = { id: card.id, source: "hand" };
+      render();
+    });
     el.hand.append(button);
   }
 }
 
+function canPlayCombatCard(view) {
+  const gandalfWait = view.battle?.phase === "cards" &&
+    view.battle.fellowshipPiece === "gandalf" &&
+    view.battle.sauronPiece !== "warg" &&
+    !view.battle.cards.sauron &&
+    view.viewer === SIDES.FELLOWSHIP;
+  return Boolean(view.battle && view.battle.phase === "cards" && !view.battle.cards[view.viewer] && !gandalfWait && view.status === "playing");
+}
+
 function renderBattle(view) {
+  if (state.playback.activeEvent) {
+    el.battle.innerHTML = `<strong>${t("eventPlaybackTitle")}</strong><br>${eventMessage(state.playback.activeEvent, view)}`;
+    const cards = renderPlaybackCards(state.playback.activeEvent);
+    if (cards) el.battle.append(cards);
+    return;
+  }
   if (view.status === "game_over") {
     const winner = sideLabel(view.winner);
     el.battle.innerHTML = `<strong>${winner} ${t("victory")}</strong><br>${view.reason}`;
@@ -840,12 +1209,112 @@ function cardSummary(card) {
   if (card.kind === "number") return `${cardName(card)} (${t("strength", { value: card.value })})`;
   return `${cardName(card)} (${t("text")})`;
 }
+
+function eventMessage(event, view) {
+  if (!event) return "";
+  if (event.type === "battleStart") {
+    return t("eventBattleStart", { attacker: pieceName(event.attacker), defender: pieceName(event.defender), region: regionName(view.regions[event.region]) });
+  }
+  if (event.type === "reveal") {
+    return t("eventReveal", { pieces: (event.pieces || []).map((piece) => pieceName(piece)).join(" / ") });
+  }
+  if (event.type === "ability") {
+    return t(`eventAbility_${event.ability}`, { source: pieceName(event.source), targets: (event.targets || []).map((piece) => pieceName(piece)).join(" / ") });
+  }
+  if (event.type === "cardReveal") {
+    return t("eventCardReveal", {
+      fellowship: cardName(event.cards?.fellowship),
+      sauron: cardName(event.cards?.sauron)
+    });
+  }
+  if (event.type === "battleResult") {
+    const defeated = (event.defeated || []).map((piece) => pieceName(piece)).join(" / ");
+    return defeated ? t("eventBattleResult", { defeated }) : t("eventBattleNoDefeat");
+  }
+  if (event.type === "defeat") return t("eventDefeat", { piece: pieceName(event.piece) });
+  if (event.type === "retreat") return t("eventRetreat", { piece: pieceName(event.piece), region: regionName(view.regions[event.to]) });
+  if (event.type === "win") return t("eventWin", { side: sideLabel(event.side), reason: event.reason });
+  return "";
+}
+
+function renderPlaybackCards(event) {
+  if (!event || event.type !== "cardReveal") return null;
+  const row = document.createElement("div");
+  row.className = "eventCards";
+  for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
+    const card = event.cards?.[side];
+    const box = document.createElement("div");
+    box.className = `eventCard ${side}`;
+    box.innerHTML = `<strong>${sideLabel(side)}</strong><span>${card ? cardSummary(card) : t("none")}</span>`;
+    row.append(box);
+  }
+  return row;
+}
+
+function renderCardInfo(view) {
+  const card = findInspectedCard(view);
+  if (!card) {
+    el.cardInfo.innerHTML = `<p>${t("chooseCardInfo")}</p>`;
+    return;
+  }
+  const art = cardArt.byKey.get(card.id);
+  const artWidth = 74;
+  const artScale = art ? artWidth / art.w : 1;
+  const spriteWidth = cardArt.image ? cardArt.image.columns * artWidth : artWidth;
+  const artStyle = art
+    ? ` style="background-image: url('/resources/combat_cards.png'); --card-x: -${Math.round(art.x * artScale)}px; --card-y: -${Math.round(art.y * artScale)}px; --card-sprite-width: ${spriteWidth}px;"`
+    : "";
+  const label = card.kind === "number" ? t("strength", { value: card.value }) : t("text");
+  el.cardInfo.innerHTML = `
+    <div class="cardPortrait ${card.side}${art ? "" : " numberCard"}"${artStyle}>${art ? "" : cardName(card)}</div>
+    <div class="cardMeta">
+      <strong>${cardName(card)}</strong>
+      <span>${sideLabel(card.side)} · ${label}</span>
+    </div>
+    <p>${cardText(card)}</p>
+  `;
+  if (state.infoCard?.source === "hand" && canPlayCombatCard(view)) {
+    const play = document.createElement("button");
+    play.className = "primary cardInfoAction";
+    play.textContent = t("playInspectedCard");
+    play.addEventListener("click", () => submitAction({ type: "playCard", cardId: card.id }));
+    el.cardInfo.append(play);
+  }
+}
+
+function findInspectedCard(view) {
+  if (!state.infoCard) return null;
+  const collections = [
+    ...(view.hand || []),
+    ...Object.values(view.discards || {}).flat()
+  ];
+  if (view.battle?.cards) collections.push(...Object.values(view.battle.cards).filter(Boolean));
+  return collections.find((card) => card.id === state.infoCard.id) || null;
+}
+
 function renderDiscards(view) {
   el.discards.innerHTML = "";
   for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
     const stack = document.createElement("div");
     stack.className = "discardStack";
-    stack.innerHTML = `<strong>${sideLabel(side)}</strong> ${view.discards[side].map((card) => cardName(card)).join(", ") || t("none")}`;
+    const title = document.createElement("strong");
+    title.textContent = sideLabel(side);
+    stack.append(title);
+    if (!view.discards[side].length) {
+      stack.append(` ${t("none")}`);
+    }
+    for (const card of view.discards[side]) {
+      const button = document.createElement("button");
+      button.className = "discardCard";
+      if (state.infoCard?.id === card.id) button.classList.add("selectedCard");
+      button.textContent = cardName(card);
+      button.title = cardText(card);
+      button.addEventListener("click", () => {
+        state.infoCard = { id: card.id, source: "discard" };
+        render();
+      });
+      stack.append(button);
+    }
     el.discards.append(stack);
   }
 }
@@ -879,11 +1348,20 @@ function renderResultOverlay(view) {
 }
 
 async function submitAction(action) {
+  if (state.animatingMove || playbackActive()) return;
+  if (state.mode === "computer" && computerCanAct()) return;
   state.selectedPiece = null;
-  if (state.mode === "local") {
+  state.infoPieceId = null;
+  state.infoCard = null;
+  if (state.mode === "local" || state.mode === "computer") {
     const before = state.viewSide;
-    const result = applyAction(state.localGame, state.viewSide, action);
+    const side = state.mode === "computer" ? state.computer.humanSide : state.viewSide;
+    const result = applyAction(state.localGame, side, action);
     if (!result.ok) return alert(result.error);
+    if (state.mode === "computer") {
+      render();
+      return;
+    }
     const after = localWaitingSide() || state.localGame.turn;
     if (state.localGame.status !== "game_over" && before !== after) {
       showPass(after);
@@ -1006,9 +1484,21 @@ el.newLocal.addEventListener("click", () => {
   startLocalGame();
 });
 
+el.computerFellowship.addEventListener("click", () => {
+  startComputerGame(SIDES.FELLOWSHIP);
+});
+
+el.computerSauron.addEventListener("click", () => {
+  startComputerGame(SIDES.SAURON);
+});
+
 function startLocalGame() {
   state.mode = "local";
   state.localGame = createGame();
+  state.computer = null;
+  state.online = null;
+  clearEventPlayback();
+  clearComputerTimer();
   state.viewSide = null;
   state.pendingViewSide = null;
   state.selectedPiece = null;
@@ -1018,18 +1508,45 @@ function startLocalGame() {
   showPass(state.localGame.turn);
 }
 
+function startComputerGame(humanSide = null) {
+  state.mode = "computer";
+  state.localGame = createGame();
+  state.online = null;
+  clearEventPlayback();
+  state.computer = humanSide ? { humanSide, aiSide: enemyOf(humanSide), difficulty: "normal" } : null;
+  state.viewSide = humanSide;
+  state.pendingViewSide = null;
+  state.selectedPiece = null;
+  state.dismissedResultGameId = null;
+  clearComputerTimer();
+  el.overlay.classList.add("hidden");
+  el.resultOverlay.classList.add("hidden");
+  render();
+}
+
+function chooseComputerSide(side) {
+  state.computer = { humanSide: side, aiSide: enemyOf(side), difficulty: "normal" };
+  state.viewSide = side;
+  render();
+}
+
 el.createRoom.addEventListener("click", async () => {
+  clearEventPlayback();
+  clearComputerTimer();
   const response = await fetch("/api/rooms", {
     method: "POST"
   });
   state.online = await response.json();
   state.mode = "online";
+  state.computer = null;
   rememberRoomPlayer(state.online.code, state.online.playerId);
   render();
   pollRoom();
 });
 
 el.joinRoom.addEventListener("click", async () => {
+  clearEventPlayback();
+  clearComputerTimer();
   const code = el.roomInput.value.trim().toUpperCase();
   if (!code) return;
   const knownPlayer = getRememberedRoomPlayer(code);
@@ -1042,6 +1559,7 @@ el.joinRoom.addEventListener("click", async () => {
   if (!response.ok) return alert(data.error);
   state.online = data;
   state.mode = "online";
+  state.computer = null;
   rememberRoomPlayer(code, data.playerId);
   render();
   pollRoom();
@@ -1056,6 +1574,10 @@ el.closeResult.addEventListener("click", () => {
 async function restartCurrentGame() {
   if (state.mode === "local") {
     startLocalGame();
+    return;
+  }
+  if (state.mode === "computer") {
+    startComputerGame(state.computer?.humanSide || null);
     return;
   }
   const response = await fetch(`/api/rooms/${state.online.code}/restart`, {
@@ -1095,11 +1617,40 @@ async function pollRoom() {
   state.polling = false;
 }
 
+function computerCanAct() {
+  if (playbackActive() || state.mode !== "computer" || !state.computer || state.localGame.status === "game_over") return false;
+  return Boolean(chooseAiAction(state.localGame, state.computer.aiSide, { difficulty: state.computer.difficulty }));
+}
+
+function scheduleComputerTurn() {
+  if (!computerCanAct() || state.aiTimer || state.animatingMove) return;
+  state.aiTimer = setTimeout(() => {
+    state.aiTimer = null;
+    runComputerTurn();
+  }, 300 + Math.floor(Math.random() * 500));
+}
+
+function runComputerTurn() {
+  if (!computerCanAct()) return;
+  const action = chooseAiAction(state.localGame, state.computer.aiSide, { difficulty: state.computer.difficulty });
+  if (!action) return;
+  const result = applyAction(state.localGame, state.computer.aiSide, action);
+  if (!result.ok) {
+    console.warn("Computer action failed", action, result);
+    render();
+    return;
+  }
+  render();
+}
+
+function clearComputerTimer() {
+  if (!state.aiTimer) return;
+  clearTimeout(state.aiTimer);
+  state.aiTimer = null;
+}
+
 el.viewFellowship.hidden = true;
 el.viewSauron.hidden = true;
 initLanguageSelect();
 state.viewSide = state.localGame.turn;
 render();
-
-
-

@@ -188,7 +188,7 @@ h2 {
 
 .table {
   display: grid;
-  grid-template-columns: 260px minmax(520px, 1fr) 260px;
+  grid-template-columns: 300px minmax(520px, 1fr) 260px;
   gap: 10px;
   align-items: start;
 }
@@ -223,6 +223,14 @@ h2 {
   box-shadow: 0 0 0 3px rgba(157, 53, 53, 0.12);
 }
 
+.board[data-move-side="fellowship"] {
+  --move: var(--accent);
+}
+
+.board[data-move-side="sauron"] {
+  --move: var(--danger);
+}
+
 .lobbyBox {
   width: min(360px, 100%);
   margin: 60px auto;
@@ -237,6 +245,23 @@ h2 {
   z-index: 2;
   pointer-events: none;
   overflow: visible;
+}
+
+.moveOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.moveTrail {
+  stroke: var(--move, var(--turn));
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-dasharray: 10 8;
+  opacity: 0.72;
+  filter: drop-shadow(0 1px 0 #fffdf8);
 }
 
 .specialRoute {
@@ -414,6 +439,14 @@ body[data-viewer="sauron"] .piece.sauron {
   outline: 2px solid var(--gold);
 }
 
+.piece.inspectOnly {
+  cursor: help;
+}
+
+.card.inspectOnly {
+  cursor: help;
+}
+
 .piece.illuminated::before {
   content: "";
   position: absolute;
@@ -450,6 +483,100 @@ body[data-viewer="sauron"] .piece.sauron {
 
 .region.destination {
   box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.region.movePath {
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--move, var(--turn)), #fff 28%);
+}
+
+.region.moveFrom {
+  background: color-mix(in srgb, var(--move, var(--turn)), #fffdf8 88%);
+}
+
+.region.moveTo {
+  box-shadow: inset 0 0 0 3px var(--move, var(--turn)), 0 0 0 2px color-mix(in srgb, var(--move, var(--turn)), transparent 70%);
+}
+
+.piece.moving {
+  z-index: 6;
+  pointer-events: none;
+  box-shadow: 0 8px 16px rgba(29, 37, 40, 0.16), 0 0 0 3px color-mix(in srgb, var(--move, var(--turn)), transparent 60%);
+}
+
+.moveGhost {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+}
+
+.piece.eventFocus {
+  z-index: 7;
+  box-shadow: 0 0 0 3px rgba(185, 138, 49, 0.42), 0 8px 16px rgba(29, 37, 40, 0.16);
+  animation: eventPulse 720ms ease-in-out;
+}
+
+.piece.eventRevealed {
+  transform: scale(1.06);
+  border-color: var(--gold);
+}
+
+.piece.eventDefeated {
+  border-color: var(--danger);
+  background: color-mix(in srgb, var(--danger), #fff 84%);
+  animation: eventDefeat 860ms ease-in forwards;
+}
+
+.piece.eventGhost {
+  pointer-events: none;
+  opacity: 0.95;
+}
+
+.turnBanner.event {
+  border-left-color: var(--gold);
+  background: #fff8df;
+}
+
+.eventCards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.eventCard {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px;
+  background: #fff;
+  display: grid;
+  gap: 4px;
+}
+
+.eventCard.fellowship {
+  border-left: 4px solid var(--accent);
+}
+
+.eventCard.sauron {
+  border-left: 4px solid var(--danger);
+}
+
+.eventCard span {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+@keyframes eventPulse {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.08); }
+  100% { transform: scale(1); }
+}
+
+@keyframes eventDefeat {
+  0% { opacity: 1; transform: translateX(0) scale(1); }
+  18% { transform: translateX(-3px) scale(1.04); }
+  36% { transform: translateX(3px) scale(1.04); }
+  62% { opacity: 1; transform: translateX(0) scale(0.98); }
+  100% { opacity: 0; transform: translateY(8px) scale(0.76); }
 }
 
 .specials,
@@ -522,6 +649,11 @@ body[data-viewer="sauron"] .piece.sauron {
   cursor: pointer;
 }
 
+.card.selectedCard,
+.discardCard.selectedCard {
+  outline: 2px solid var(--gold);
+}
+
 .card strong {
   font-size: 0.78rem;
 }
@@ -531,10 +663,252 @@ body[data-viewer="sauron"] .piece.sauron {
   font-size: 0.68rem;
 }
 
+.discardStack {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  color: var(--muted);
+  font-size: 0.74rem;
+  line-height: 1.35;
+}
+
+.discardStack strong {
+  color: var(--ink);
+  margin-right: 2px;
+}
+
+.discardCard {
+  min-height: 26px;
+  padding: 3px 7px;
+  font-size: 0.68rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
 .battleBox {
   min-height: 54px;
   color: var(--muted);
   line-height: 1.4;
+}
+
+.characterInfo {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+  min-height: 96px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.cardInfo {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 8px 10px;
+  align-items: center;
+  min-height: 124px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.cardInfo > p {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.34;
+}
+
+.cardPortrait {
+  width: 74px;
+  aspect-ratio: 384 / 512;
+  border: 2px solid currentColor;
+  border-radius: 8px;
+  background-color: #f1eadc;
+  background-size: var(--card-sprite-width, auto) auto;
+  background-position: var(--card-x, 0) var(--card-y, 0);
+  background-repeat: no-repeat;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-weight: 900;
+  font-size: 1.05rem;
+  text-align: center;
+  padding: 8px;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
+.cardPortrait.fellowship {
+  color: var(--accent);
+}
+
+.cardPortrait.sauron {
+  color: var(--danger);
+}
+
+.cardPortrait.numberCard {
+  background: linear-gradient(180deg, #fffdf8, #eee6d7);
+}
+
+.cardMeta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cardMeta strong {
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.cardMeta span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+.cardInfoAction {
+  grid-column: 1 / -1;
+}
+
+.characterInfo > p {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.38;
+}
+
+.characterPortrait {
+  width: 74px;
+  aspect-ratio: 256 / 341;
+  border: 2px solid currentColor;
+  border-radius: 8px;
+  background-color: #f1eadc;
+  background-size: var(--sprite-width, auto) auto;
+  background-position: var(--avatar-x, 0) var(--avatar-y, 0);
+  background-repeat: no-repeat;
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+  font-weight: 900;
+  font-size: 1.8rem;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+
+.characterPortrait.fellowship {
+  color: var(--accent);
+}
+
+.characterPortrait.sauron {
+  color: var(--danger);
+}
+
+.characterPortrait.hiddenPortrait {
+  background: #f3efe6;
+  color: var(--muted);
+}
+
+.characterMeta {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.characterMeta strong {
+  font-size: 0.92rem;
+  overflow-wrap: anywhere;
+}
+
+.characterMeta span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.3;
+}
+
+.defeatedPieces {
+  display: grid;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.defeatedGroup {
+  display: grid;
+  gap: 5px;
+}
+
+.defeatedGroup > strong {
+  font-size: 0.72rem;
+}
+
+.defeatedList {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 28px;
+  align-items: center;
+}
+
+.emptyDefeated {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.defeatedPiece {
+  min-width: 58px;
+  min-height: 34px;
+  padding: 4px 6px;
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 4px;
+  align-items: center;
+  border-color: color-mix(in srgb, var(--line), #777 25%);
+  color: color-mix(in srgb, var(--ink), #777 42%);
+  background:
+    repeating-linear-gradient(135deg, rgba(96, 112, 118, 0.12) 0 5px, transparent 5px 10px),
+    #f7f5ef;
+  filter: grayscale(0.45);
+}
+
+.defeatedPiece.fellowship {
+  border-left: 4px solid color-mix(in srgb, var(--accent), #777 45%);
+}
+
+.defeatedPiece.sauron {
+  border-left: 4px solid color-mix(in srgb, var(--danger), #777 45%);
+}
+
+.defeatedPiece.selectedDefeated {
+  outline: 2px solid var(--gold);
+  filter: grayscale(0.1);
+}
+
+.defeatedPiece strong {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(96, 112, 118, 0.14);
+  font-size: 0.68rem;
+}
+
+.defeatedPiece span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.68rem;
+  font-weight: 700;
 }
 
 .quickRef {

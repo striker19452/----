@@ -1,0 +1,210 @@
+{
+  "image": {
+    "width": 1536,
+    "height": 1024,
+    "columns": 6,
+    "rows": 3,
+    "cellWidth": 256,
+    "cellHeight": 341
+  },
+  "characters": [
+    {
+      "id": 1,
+      "key": "frodo",
+      "name_cn": "弗罗多",
+      "x": 0,
+      "y": 0,
+      "width": 256,
+      "height": 341,
+      "row": 1,
+      "col": 1
+    },
+    {
+      "id": 2,
+      "key": "sam",
+      "name_cn": "山姆",
+      "x": 256,
+      "y": 0,
+      "width": 256,
+      "height": 341,
+      "row": 1,
+      "col": 2
+    },
+    {
+      "id": 3,
+      "key": "pippin",
+      "name_cn": "皮平",
+      "x": 512,
+      "y": 0,
+      "width": 256,
+      "height": 341,
+      "row": 1,
+      "col": 3
+    },
+    {
+      "id": 4,
+      "key": "merry",
+      "name_cn": "梅里",
+      "x": 768,
+      "y": 0,
+      "width": 256,
+      "height": 341,
+      "row": 1,
+      "col": 4
+    },
+    {
+      "id": 5,
+      "key": "gandalf",
+      "name_cn": "甘道夫",
+      "x": 1024,
+      "y": 0,
+      "width": 256,
+      "height": 341,
+      "row": 1,
+      "col": 5
+    },
+    {
+      "id": 6,
+      "key": "aragorn",
+      "name_cn": "阿拉贡",
+      "x": 1280,
+      "y": 0,
+      "width": 256,
+      "height": 341,
+      "row": 1,
+      "col": 6
+    },
+    {
+      "id": 7,
+      "key": "legolas",
+      "name_cn": "莱戈拉斯",
+      "x": 0,
+      "y": 341,
+      "width": 256,
+      "height": 341,
+      "row": 2,
+      "col": 1
+    },
+    {
+      "id": 8,
+      "key": "gimli",
+      "name_cn": "金雳",
+      "x": 256,
+      "y": 341,
+      "width": 256,
+      "height": 341,
+      "row": 2,
+      "col": 2
+    },
+    {
+      "id": 9,
+      "key": "boromir",
+      "name_cn": "博罗米尔",
+      "x": 512,
+      "y": 341,
+      "width": 256,
+      "height": 341,
+      "row": 2,
+      "col": 3
+    },
+    {
+      "id": 10,
+      "key": "balrog",
+      "name_cn": "炎魔",
+      "x": 768,
+      "y": 341,
+      "width": 256,
+      "height": 341,
+      "row": 2,
+      "col": 4
+    },
+    {
+      "id": 11,
+      "key": "shelob",
+      "name_cn": "希洛布",
+      "x": 1024,
+      "y": 341,
+      "width": 256,
+      "height": 341,
+      "row": 2,
+      "col": 5
+    },
+    {
+      "id": 12,
+      "key": "witchking",
+      "name_cn": "巫王",
+      "x": 1280,
+      "y": 341,
+      "width": 256,
+      "height": 341,
+      "row": 2,
+      "col": 6
+    },
+    {
+      "id": 13,
+      "key": "flyingnazgul",
+      "name_cn": "飞行戒灵",
+      "x": 0,
+      "y": 682,
+      "width": 256,
+      "height": 341,
+      "row": 3,
+      "col": 1
+    },
+    {
+      "id": 14,
+      "key": "blackrider",
+      "name_cn": "黑骑士",
+      "x": 256,
+      "y": 682,
+      "width": 256,
+      "height": 341,
+      "row": 3,
+      "col": 2
+    },
+    {
+      "id": 15,
+      "key": "saruman",
+      "name_cn": "萨鲁曼",
+      "x": 512,
+      "y": 682,
+      "width": 256,
+      "height": 341,
+      "row": 3,
+      "col": 3
+    },
+    {
+      "id": 16,
+      "key": "orcs",
+      "name_cn": "半兽人",
+      "x": 768,
+      "y": 682,
+      "width": 256,
+      "height": 341,
+      "row": 3,
+      "col": 4
+    },
+    {
+      "id": 17,
+      "key": "warg",
+      "name_cn": "座狼",
+      "x": 1024,
+      "y": 682,
+      "width": 256,
+      "height": 341,
+      "row": 3,
+      "col": 5
+    },
+    {
+      "id": 18,
+      "key": "cavetroll",
+      "name_cn": "洞穴巨魔",
+      "x": 1280,
+      "y": 682,
+      "width": 256,
+      "height": 341,
+      "row": 3,
+      "col": 6
+    }
+  ]
+}

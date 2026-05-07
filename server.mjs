@@ -12,6 +12,7 @@ import {
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const publicRoot = join(root, "public");
+const resourcesRoot = join(root, "resources");
 const rooms = new Map();
 
 function roomCode() {
@@ -161,15 +162,19 @@ export { handleApi, privateRoomView, rooms };
 
 async function serveStatic(req, res, url) {
   const requested = url.pathname === "/" ? "/index.html" : decodeURIComponent(url.pathname);
-  const fullPath = normalize(join(publicRoot, requested));
-  if (!fullPath.startsWith(publicRoot)) return json(res, 403, { error: "Forbidden" });
+  const staticRoot = requested.startsWith("/resources/") ? root : publicRoot;
+  const fullPath = normalize(join(staticRoot, requested));
+  const allowedRoot = requested.startsWith("/resources/") ? resourcesRoot : publicRoot;
+  if (!fullPath.startsWith(allowedRoot)) return json(res, 403, { error: "Forbidden" });
   try {
     const data = await readFile(fullPath);
     const type = {
       ".html": "text/html; charset=utf-8",
       ".css": "text/css; charset=utf-8",
       ".js": "text/javascript; charset=utf-8",
-      ".mjs": "text/javascript; charset=utf-8"
+      ".mjs": "text/javascript; charset=utf-8",
+      ".json": "application/json; charset=utf-8",
+      ".png": "image/png"
     }[extname(fullPath)] || "application/octet-stream";
     res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
     res.end(data);

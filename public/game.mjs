@@ -186,7 +186,13 @@ export function createGame(options = {}) {
     battle: null,
     movedThisTurn: false,
     forcedMove: null,
-    pendingNormalMove: null
+    pendingNormalMove: null,
+    actionSeq: 0,
+    lastAction: null,
+    eventBatchSeq: 0,
+    eventSeq: 0,
+    lastEventBatchId: 0,
+    lastEvents: []
   };
   if (!setupMode) applyInitialPlacement(game);
   return game;
@@ -338,8 +344,52 @@ export function getPrivateView(game, side) {
       cards: visibleBattleCards(game, side)
     } : null,
     legalMoves: setupMode ? {} : legalMoves(game, side),
-    log: game.log.slice(-16)
+    lastAction: game.lastAction,
+    lastEventBatchId: game.lastEventBatchId || 0,
+    lastEvents: visibleEvents(game, side),
+    log: privateLog(game, side).slice(-16)
   };
+}
+
+function visibleEvents(game, viewer) {
+  return (game.lastEvents || []).map((event) => {
+    const copy = { ...event };
+    if (copy.pieces) copy.pieces = copy.pieces.map((piece) => visibleEventPiece(piece, viewer));
+    if (copy.piece) copy.piece = visibleEventPiece(copy.piece, viewer);
+    if (copy.attacker) copy.attacker = visibleEventPiece(copy.attacker, viewer);
+    if (copy.defender) copy.defender = visibleEventPiece(copy.defender, viewer);
+    if (copy.source) copy.source = visibleEventPiece(copy.source, viewer);
+    if (copy.targets) copy.targets = copy.targets.map((piece) => visibleEventPiece(piece, viewer));
+    if (copy.defeated) copy.defeated = copy.defeated.map((piece) => visibleEventPiece(piece, viewer));
+    if (copy.cards) copy.cards = Object.fromEntries(Object.entries(copy.cards).map(([side, card]) => [side, card ? { ...card } : null]));
+    return copy;
+  });
+}
+
+function visibleEventPiece(piece, viewer) {
+  if (!piece) return null;
+  const visible = piece.side === viewer || piece.revealed || piece.permanentReveal || piece.tempRevealed || piece.revealedUntilTurnEnd || piece.alive === false;
+  return {
+    id: piece.id,
+    side: piece.side,
+    location: piece.location,
+    alive: piece.alive,
+    name: visible ? piece.name : "Hidden",
+    strength: visible ? piece.strength : null
+  };
+}
+
+function privateLog(game, viewer) {
+  const hiddenNames = game.pieces
+    .filter((piece) => piece.side !== viewer && isConcealed(piece))
+    .map((piece) => piece.name)
+    .sort((a, b) => b.length - a.length);
+  if (!hiddenNames.length) return [...game.log];
+  return game.log.map((line) => {
+    let text = line;
+    for (const name of hiddenNames) text = text.replaceAll(name, "Hidden character");
+    return text;
+  });
 }
 
 function setupView(game, side) {
@@ -530,6 +580,63 @@ function forwardPath(game, piece, target) {
   return null;
 }
 
+function movementPath(game, piece, to) {
+  const from = piece.location;
+  if (piece.id === "blackrider" && !isNormalDestination(piece, to)) {
+    const path = forwardPath(game, piece, to);
+    if (path) return [from, ...path];
+  }
+  return [from, to];
+}
+
+function recordMoveAction(game, piece, from, to, path, kind = "move") {
+  game.actionSeq += 1;
+  game.lastAction = {
+    id: game.actionSeq,
+    type: "pieceMoved",
+    kind,
+    side: piece.side,
+    pieceId: piece.id,
+    from,
+    to,
+    path
+  };
+  recordEvent(game, { type: kind === "specialMove" ? "specialMove" : "move", piece: eventPiece(piece), from, to, path });
+}
+
+function beginActionEvents(game) {
+  game.eventBatchSeq = (game.eventBatchSeq || 0) + 1;
+  game.lastEventBatchId = game.eventBatchSeq;
+  game.eventSeq = 0;
+  game.lastEvents = [];
+}
+
+function recordEvent(game, event) {
+  if (!game.lastEventBatchId) beginActionEvents(game);
+  game.eventSeq = (game.eventSeq || 0) + 1;
+  game.lastEvents.push({
+    id: game.eventSeq,
+    batchId: game.lastEventBatchId,
+    ...event
+  });
+}
+
+function eventPiece(piece) {
+  if (!piece) return null;
+  return {
+    id: piece.id,
+    side: piece.side,
+    name: piece.name,
+    strength: piece.strength,
+    location: piece.location,
+    alive: piece.alive,
+    revealed: piece.revealed,
+    permanentReveal: piece.permanentReveal,
+    tempRevealed: piece.tempRevealed,
+    revealedUntilTurnEnd: piece.revealedUntilTurnEnd
+  };
+}
+
 function blackRiderPathBlocked(game, piece, region) {
   if (piecesAt(game, region, enemyOf(piece.side)).length) return true;
   return piecesAt(game, region, piece.side).length >= REGIONS[region].capacity;
@@ -572,6 +679,11 @@ function forwardReachable(piece) {
 }
 
 export function applyAction(game, side, action) {
+  beginActionEvents(game);
+  return applyActionBody(game, side, action);
+}
+
+function applyActionBody(game, side, action) {
   if (game.status === "setup") return applySetupAction(game, side, action);
   if (game.status !== "playing") return { ok: false, error: "Game is over" };
   if (action.type?.startsWith("setup") || ["setSpecialSelection", "placeSetupPiece", "clearSetupPiece", "clearSetupPlacements", "randomizeSetupPieces", "readySetup", "unreadySetup"].includes(action.type)) {
@@ -594,6 +706,113 @@ export function applyAction(game, side, action) {
   if (action.type === "declineGwaihir") return declineGwaihir(game, side);
   if (action.type === "localSwitch") return { ok: true };
   return { ok: false, error: "Unknown action" };
+}
+
+export function legalActions(game, side) {
+  if (!game?.setup?.[side]) return [];
+  if (game.status === "setup") return legalSetupActions(game, side);
+  if (game.status !== "playing") return [];
+  if (game.battle) return legalBattleActions(game, side);
+
+  const actions = [];
+  for (const [pieceId, destinations] of Object.entries(legalMoves(game, side))) {
+    for (const to of destinations) actions.push({ type: "move", pieceId, to });
+  }
+  actions.push(...legalSpecialActions(game, side));
+  return actions;
+}
+
+function legalSetupActions(game, side) {
+  const setup = game.setup[side];
+  if (setup.ready) return [];
+
+  const actions = [];
+  const selected = setup.specialSelection;
+  if (selected.length !== 2) {
+    const cards = SPECIAL_CARDS[side].map((card) => card.id);
+    for (let i = 0; i < cards.length; i += 1) {
+      for (let j = i + 1; j < cards.length; j += 1) {
+        actions.push({ type: "setSpecialSelection", cards: [cards[i], cards[j]] });
+      }
+    }
+  }
+
+  const pieces = game.pieces.filter((piece) => piece.side === side);
+  if (pieces.some((piece) => !setup.placements[piece.id])) {
+    actions.push({ type: "randomizeSetupPieces" });
+    for (const piece of pieces.filter((item) => !setup.placements[item.id])) {
+      for (const regionId of START_SLOTS[side]) {
+        const capacity = START_SLOTS[side].filter((slot) => slot === regionId).length;
+        const occupied = Object.values(setup.placements).filter((placed) => placed === regionId).length;
+        if (occupied < capacity) actions.push({ type: "placeSetupPiece", pieceId: piece.id, regionId });
+      }
+    }
+  }
+
+  if (setupComplete(game, side).ok) actions.push({ type: "readySetup" });
+  return actions;
+}
+
+function legalSpecialActions(game, side) {
+  const targets = specialTargets(game, side);
+  const actions = [];
+  for (const [cardId, options] of Object.entries(targets)) {
+    for (const option of options) {
+      if (option.type === "self") actions.push({ type: "useSpecial", cardId });
+      if (option.pieceId && option.to) actions.push({ type: "useSpecial", cardId, pieceId: option.pieceId, to: option.to });
+      if (option.regionId) actions.push({ type: "useSpecial", cardId, regionId: option.regionId });
+      if (option.pieceId && !option.to) actions.push({ type: "useSpecial", cardId, pieceId: option.pieceId });
+      if (option.to && !option.pieceId) actions.push({ type: "useSpecial", cardId, to: option.to });
+    }
+  }
+  return actions;
+}
+
+function legalBattleActions(game, side) {
+  const battle = game.battle;
+  if (battle.phase === "targetChoice") {
+    const attacker = getPiece(game, battle.attacker);
+    if (attacker?.side !== side) return [];
+    const actions = (battle.targetOptions.revealed || []).map((pieceId) => ({ type: "chooseBattleTarget", target: { type: "revealed", pieceId } }));
+    if (battle.targetOptions.hidden) actions.push({ type: "chooseBattleTarget", target: { type: "hidden" } });
+    return actions;
+  }
+  if (battle.phase === "gwaihir") {
+    if (side !== SIDES.FELLOWSHIP) return [];
+    return [
+      ...legalSpecialActions(game, side).filter((action) => action.cardId === "gwaihir"),
+      { type: "declineGwaihir" }
+    ];
+  }
+  if (battle.phase === "samReplace") {
+    return side === SIDES.FELLOWSHIP ? [{ type: "replaceWithSam" }, { type: "declineSam" }] : [];
+  }
+  if (battle.phase === "samBoost") {
+    return side === SIDES.FELLOWSHIP ? [{ type: "revealFrodoForSam" }, { type: "declineSamBoost" }] : [];
+  }
+  if (battle.phase === "retreat") {
+    if (side !== SIDES.FELLOWSHIP) return [];
+    return [
+      ...(battle.retreatOptions || []).map((to) => ({ type: "retreat", to })),
+      { type: "declineRetreat" }
+    ];
+  }
+  if (battle.phase === "saruman") {
+    return side === SIDES.SAURON ? [{ type: "sarumanNoCards" }, { type: "sarumanUseCards" }] : [];
+  }
+  if (battle.phase === "magic") {
+    if (battle.magicPending?.[0] !== side) return [];
+    return game.discards[side].map((card) => ({ type: "chooseMagic", cardId: card.id }));
+  }
+  if (battle.phase === "cardRetreat") {
+    if (battle.retreatSide !== side) return [];
+    return (battle.retreatOptions || []).map((to) => ({ type: "cardRetreat", to }));
+  }
+  if (battle.phase === "cards") {
+    if (!battleSide(game, side) || battle.cards[side] || gandalfControlsCardOrder(game, side)) return [];
+    return game.hands[side].map((card) => ({ type: "playCard", cardId: card.id }));
+  }
+  return [];
 }
 
 function applySetupAction(game, side, action) {
@@ -708,11 +927,15 @@ function move(game, side, pieceId, to, target = null) {
   const piece = game.pieces.find((p) => p.id === pieceId && p.side === side);
   const check = canMoveTo(game, piece, to);
   if (!check.ok) return check;
+  const from = piece.location;
+  const path = movementPath(game, piece, to);
   if (piece.side === SIDES.FELLOWSHIP && piece.location === "eregion" && to === "fangorn") {
     const balrog = getPiece(game, "balrog");
     if (balrog?.alive && balrog.location === "caradhras") {
+      recordMoveAction(game, piece, from, to, path);
       piece.revealed = true;
       balrog.revealed = true;
+      recordEvent(game, { type: "ability", ability: "balrog", source: eventPiece(balrog), targets: [eventPiece(piece)] });
       defeat(game, piece);
       shuffleConcealedPieces(game);
       game.log.push(`Balrog defeated ${piece.name} in the Tunnel of Moria.`);
@@ -720,9 +943,9 @@ function move(game, side, pieceId, to, target = null) {
       return { ok: true };
     }
   }
-  const from = piece.location;
   const enemies = piecesAt(game, to, enemyOf(side));
   piece.location = to;
+  recordMoveAction(game, piece, from, to, path);
   shuffleConcealedPieces(game);
   game.movedThisTurn = true;
   game.pendingNormalMove = null;
@@ -766,6 +989,7 @@ function gandalfControlsCardOrder(game, side) {
 function gandalfSauronMagicPending(game, side, card) {
   return side === SIDES.SAURON &&
     battlePiece(game, SIDES.FELLOWSHIP)?.id === "gandalf" &&
+    battlePiece(game, SIDES.SAURON)?.id !== "cavetroll" &&
     !fellowshipTextIgnoredByWarg(game) &&
     !game.battle.cards[SIDES.FELLOWSHIP] &&
     card.id === "smagic" &&
@@ -841,6 +1065,17 @@ function beginBattleWithDefender(game, attacker, defender, from = null) {
   const fPiece = attacker.side === SIDES.FELLOWSHIP ? attacker : defender;
   const sPiece = attacker.side === SIDES.SAURON ? attacker : defender;
   game.log.push(`Battle: ${attacker.name} attacks ${defender.name}.`);
+  recordEvent(game, {
+    type: "battleStart",
+    attacker: eventPiece(attacker),
+    defender: eventPiece(defender),
+    region: attacker.location,
+    attackerFrom: from
+  });
+  recordEvent(game, {
+    type: "reveal",
+    pieces: [eventPiece(attacker), eventPiece(defender)]
+  });
   if (hasSpecial(game, SIDES.FELLOWSHIP, "gwaihir") && sPiece.id !== "warg") {
     const options = gwaihirRetreatOptions(game, fPiece);
     if (options.length) {
@@ -994,21 +1229,25 @@ function declineSamBoost(game, side) {
 
 function resolveFellowshipOpeningText(game, fPiece, sPiece) {
   if (fPiece.id === "merry" && sPiece.id === "witchking") {
+    recordEvent(game, { type: "ability", ability: "merry", source: eventPiece(fPiece), targets: [eventPiece(sPiece)] });
     defeat(game, sPiece);
     endBattle(game);
     return true;
   }
   if (fPiece.id === "legolas" && sPiece.id === "flyingnazgul") {
+    recordEvent(game, { type: "ability", ability: "legolas", source: eventPiece(fPiece), targets: [eventPiece(sPiece)] });
     defeat(game, sPiece);
     endBattle(game);
     return true;
   }
   if (fPiece.id === "gimli" && sPiece.id === "orcs") {
+    recordEvent(game, { type: "ability", ability: "gimli", source: eventPiece(fPiece), targets: [eventPiece(sPiece)] });
     defeat(game, sPiece);
     endBattle(game);
     return true;
   }
   if (fPiece.id === "boromir") {
+    recordEvent(game, { type: "ability", ability: "boromir", source: eventPiece(fPiece), targets: [eventPiece(fPiece), eventPiece(sPiece)] });
     defeat(game, fPiece);
     defeat(game, sPiece);
     endBattle(game);
@@ -1020,6 +1259,8 @@ function resolveFellowshipOpeningText(game, fPiece, sPiece) {
 function resolveSauronOpeningText(game, attacker, fPiece, sPiece) {
   if (sPiece.id === "orcs" && attacker.id === "orcs" && !game.orcsFirstAttackUsed) {
     game.orcsFirstAttackUsed = true;
+    sPiece.revealedUntilTurnEnd = enemyOf(sPiece.side);
+    recordEvent(game, { type: "ability", ability: "orcs", source: eventPiece(sPiece), targets: [eventPiece(fPiece)] });
     defeat(game, fPiece);
     endBattle(game);
     return true;
@@ -1049,14 +1290,19 @@ function retreatFromBattle(game, side, to) {
   if (side !== SIDES.FELLOWSHIP) return { ok: false, error: "Only the Fellowship character may retreat now" };
   const fPiece = battlePiece(game, SIDES.FELLOWSHIP);
   const retreatType = fPiece.id === "frodo" ? "sideways" : "backward";
-  const options = cardRetreatDestinations(game, fPiece, retreatType);
+  // Battle-start retreat options are generated when the battle begins. Keep that
+  // list as the source of truth so special allowances, such as Frodo escaping a
+  // Witch King sideways attack, cannot appear in the UI but fail on click.
+  const options = game.battle.retreatOptions || cardRetreatDestinations(game, fPiece, retreatType);
   if (!options.includes(to)) return { ok: false, error: "Illegal retreat" };
   const attacker = getPiece(game, game.battle.attacker);
   const sPiece = battlePiece(game, SIDES.SAURON);
   if (fPiece.id === "frodo" && sPiece.id === "orcs" && attacker.id === "orcs") {
     game.orcsFirstAttackUsed = true;
   }
+  const from = fPiece.location;
   fPiece.location = to;
+  recordEvent(game, { type: "retreat", piece: eventPiece(fPiece), from, to, path: [from, to] });
   shuffleConcealedPieces(game);
   game.log.push(`${fPiece.name} retreated to ${REGIONS[to].name}.`);
   endBattle(game);
@@ -1104,6 +1350,7 @@ function prepareCombatCards(game) {
   };
   battle.magicPending = [SIDES.SAURON, SIDES.FELLOWSHIP].filter((side) => {
     const card = battle.cards[side];
+    if (side === SIDES.SAURON && battlePiece(game, SIDES.SAURON)?.id === "cavetroll") return false;
     return card.id.endsWith("magic") && game.discards[side].length > 0 && !magicWasAlreadyReplaced(battle, side);
   });
   if (battle.magicPending.length) {
@@ -1264,8 +1511,10 @@ function specialForwardMove(game, side, piece, to, options) {
   if (options.allowBalrog && side === SIDES.FELLOWSHIP && piece.location === "eregion" && to === "fangorn") {
     const balrog = getPiece(game, "balrog");
     if (balrog?.alive && balrog.location === "caradhras") {
+      recordMoveAction(game, piece, piece.location, to, [piece.location, to], "specialMove");
       piece.revealed = true;
       balrog.revealed = true;
+      recordEvent(game, { type: "ability", ability: "balrog", source: eventPiece(balrog), targets: [eventPiece(piece)] });
       defeat(game, piece);
       shuffleConcealedPieces(game);
       game.log.push(`Balrog defeated ${piece.name} during Shadowfax movement.`);
@@ -1273,9 +1522,12 @@ function specialForwardMove(game, side, piece, to, options) {
       return { ok: true };
     }
   }
+  const from = piece.location;
   piece.location = to;
+  recordMoveAction(game, piece, from, to, [from, to], "specialMove");
   shuffleConcealedPieces(game);
   game.log.push(`${piece.name} moved to ${REGIONS[to].name} with a special card.`);
+  if (side === SIDES.FELLOWSHIP && piece.id === "frodo" && to === "mordor") return win(game, SIDES.FELLOWSHIP, "Frodo reached Mordor.");
   return { ok: true };
 }
 
@@ -1315,7 +1567,9 @@ function useGwaihir(game, side, to) {
   const fPiece = battlePiece(game, SIDES.FELLOWSHIP);
   if (!game.battle.retreatOptions.includes(to)) return { ok: false, error: "Illegal Gwaihir retreat" };
   markSpecialUsed(game, side, "gwaihir");
+  const from = fPiece.location;
   fPiece.location = to;
+  recordEvent(game, { type: "retreat", piece: eventPiece(fPiece), from, to, path: [from, to], special: "gwaihir" });
   shuffleConcealedPieces(game);
   game.log.push(`${fPiece.name} retreated to ${REGIONS[to].name} with Gwaihir.`);
   endBattle(game);
@@ -1360,7 +1614,9 @@ function useRecallToMordor(game, side, pieceId) {
   if (!canUseRecall(game, side)) return { ok: false, error: "Recall to Mordor cannot be used now" };
   const piece = getPiece(game, pieceId);
   if (!piece || piece.side !== side || !piece.alive) return { ok: false, error: "Choose a Sauron character" };
+  const from = piece.location;
   piece.location = "mordor";
+  recordMoveAction(game, piece, from, "mordor", [from, "mordor"], "specialMove");
   shuffleConcealedPieces(game);
   markSpecialUsed(game, side, "recall");
   endTurn(game);
@@ -1390,9 +1646,21 @@ function resolveBattle(game) {
   const fCard = battle.effectiveCards?.fellowship || battle.cards.fellowship;
   const sCard = battle.effectiveCards?.sauron || battle.cards.sauron;
   game.log.push(`Revealed: Fellowship ${battle.cards.fellowship.name}, Sauron ${battle.cards.sauron.name}.`);
+  recordEvent(game, {
+    type: "cardReveal",
+    cards: {
+      [SIDES.FELLOWSHIP]: battle.cards.fellowship,
+      [SIDES.SAURON]: battle.cards.sauron
+    },
+    effectiveCards: {
+      [SIDES.FELLOWSHIP]: fCard,
+      [SIDES.SAURON]: sCard
+    }
+  });
   const textResult = resolveCombatText(game, attacker, defender, fPiece, sPiece, fCard, sCard);
   if (textResult.pendingRetreat) return;
   if (textResult.defeated.length) {
+    recordEvent(game, { type: "battleResult", defeated: textResult.defeated.map(eventPiece) });
     discardBattleCards(game);
     for (const piece of textResult.defeated) defeat(game, piece);
     afterBattleDefeats(game, fPiece, sPiece, textResult.defeated);
@@ -1400,6 +1668,7 @@ function resolveBattle(game) {
     return;
   }
   const result = compareBattleStrengths(game, attacker, fPiece, sPiece, fCard, sCard, textResult);
+  recordEvent(game, { type: "battleResult", defeated: result.defeated.map(eventPiece) });
   discardBattleCards(game);
   for (const piece of result.defeated) defeat(game, piece);
   afterBattleDefeats(game, fPiece, sPiece, result.defeated);
@@ -1409,8 +1678,9 @@ function resolveBattle(game) {
 function resolveCombatText(game, attacker, defender, fPiece, sPiece, fCard, sCard) {
   const result = { defeated: [], ignoreFellowshipText: false, ignoreSauronStrength: false, pendingRetreat: false };
   const battle = game.battle;
-  const sauronRetreatOptions = sCard.id === "sretreat" ? cardRetreatDestinations(game, sPiece, "sideways") : [];
-  if (sCard.id === "sretreat" && sauronRetreatOptions.length) {
+  const sauronCardIgnored = sPiece.id === "cavetroll";
+  const sauronRetreatOptions = !sauronCardIgnored && sCard.id === "sretreat" ? cardRetreatDestinations(game, sPiece, "sideways") : [];
+  if (!sauronCardIgnored && sCard.id === "sretreat" && sauronRetreatOptions.length) {
     battle.phase = "cardRetreat";
     battle.retreatSide = SIDES.SAURON;
     battle.retreatPiece = sPiece.id;
@@ -1418,7 +1688,7 @@ function resolveCombatText(game, attacker, defender, fPiece, sPiece, fCard, sCar
     result.pendingRetreat = true;
     return result;
   }
-  if (sCard.id === "seye" && fCard.kind === "text") result.ignoreFellowshipText = true;
+  if (!sauronCardIgnored && sCard.id === "seye" && fCard.kind === "text") result.ignoreFellowshipText = true;
   if (result.ignoreFellowshipText) return result;
   if (fCard.id === "fsacrifice") {
     result.defeated = [fPiece, sPiece];
@@ -1441,7 +1711,6 @@ function resolveCombatText(game, attacker, defender, fPiece, sPiece, fCard, sCar
 function compareBattleStrengths(game, attacker, fPiece, sPiece, fCard, sCard, textResult) {
   let fCardValue = fCard.kind === "number" ? fCard.value : 0;
   let sCardValue = textResult.ignoreSauronStrength ? 0 : (sCard.kind === "number" ? sCard.value : 0);
-  if (fPiece.id === "merry" && sCard.kind === "text") sCardValue = 0;
   if (sPiece.id === "warg" && fCard.kind === "text") fCardValue = 0;
   if (sPiece.id === "cavetroll") sCardValue = 0;
 
@@ -1459,7 +1728,9 @@ function resolveCardRetreat(game, side, to) {
   if (battle.retreatSide !== side) return { ok: false, error: "Not your retreat" };
   if (!battle.retreatOptions.includes(to)) return { ok: false, error: "Illegal retreat" };
   const piece = getPiece(game, battle.retreatPiece);
+  const from = piece.location;
   piece.location = to;
+  recordEvent(game, { type: "retreat", piece: eventPiece(piece), from, to, path: [from, to], cardRetreat: true });
   shuffleConcealedPieces(game);
   game.log.push(`${piece.name} retreated to ${REGIONS[to].name}.`);
   discardBattleCards(game);
@@ -1540,9 +1811,12 @@ function retreatRegion(piece) {
 }
 
 function defeat(game, piece) {
+  const before = eventPiece(piece);
+  const locationBeforeDefeat = piece.location;
   piece.alive = false;
   piece.location = null;
   piece.revealed = true;
+  recordEvent(game, { type: "defeat", piece: { ...before, alive: false, location: locationBeforeDefeat }, locationBeforeDefeat });
   game.log.push(`${piece.name} was defeated.`);
   if (piece.id === "frodo") win(game, SIDES.SAURON, "Frodo was defeated.");
 }
@@ -1637,6 +1911,7 @@ function win(game, side, reason) {
   game.status = "game_over";
   game.winner = side;
   game.reason = reason;
+  recordEvent(game, { type: "win", side, reason });
   game.log.push(`${sideName(side)} wins: ${reason}`);
   return { ok: true };
 }
