@@ -5,6 +5,9 @@ export const LANGUAGES = {
 
 const UI = {
   en: {
+    coverKicker: "Middle-earth strategy duel",
+    coverTitle: "LOTR Confrontation",
+    coverSubtitle: "The Fellowship and Sauron meet on a hidden battlefield.",
     newLocal: "New Local Game",
     computerFellowship: "Vs CPU: Fellowship",
     computerSauron: "Vs CPU: Sauron",
@@ -140,6 +143,9 @@ const UI = {
     eventAbility_balrog: "{source} strikes in the Moria tunnel."
   },
   zh: {
+    coverKicker: "中土策略对决",
+    coverTitle: "LOTR Confrontation",
+    coverSubtitle: "魔戒对决",
     newLocal: "本地新局",
     computerFellowship: "人机：护戒队",
     computerSauron: "人机：索伦",

@@ -335,6 +335,23 @@ function forceBattleGame() {
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "gimli", to: "fangorn" }).ok, true);
   assert.equal(gimli.alive, true);
   assert.equal(orcs.alive, false);
+  assert.deepEqual(game.lastEvents.map((event) => event.type), ["move", "battleStart", "reveal", "ability", "defeat"]);
+  assert.equal(game.lastEvents.find((event) => event.type === "reveal").pieces.some((piece) => piece.id === "orcs"), true);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = piece.side === SIDES.FELLOWSHIP ? "shire" : "mordor";
+  const legolas = game.pieces.find((piece) => piece.id === "legolas");
+  const flyingNazgul = game.pieces.find((piece) => piece.id === "flyingnazgul");
+  legolas.location = "eregion";
+  flyingNazgul.location = "fangorn";
+  game.turn = SIDES.FELLOWSHIP;
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "legolas", to: "fangorn" }).ok, true);
+  assert.equal(legolas.alive, true);
+  assert.equal(flyingNazgul.alive, false);
+  assert.deepEqual(game.lastEvents.map((event) => event.type), ["move", "battleStart", "reveal", "ability", "defeat"]);
+  assert.equal(game.lastEvents.find((event) => event.type === "reveal").pieces.some((piece) => piece.id === "flyingnazgul"), true);
 }
 
 {

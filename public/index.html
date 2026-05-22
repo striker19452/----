@@ -7,6 +7,30 @@
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
+    <section id="coverScreen" class="coverScreen" aria-labelledby="coverTitle">
+      <div class="coverShade"></div>
+      <div class="coverContent">
+        <div class="coverKicker" id="coverKicker">Middle-earth strategy duel</div>
+        <h1 id="coverTitle">LOTR Confrontation</h1>
+        <p id="coverSubtitle">魔戒对决</p>
+        <div class="coverActions" aria-label="Game modes">
+          <button id="coverNewLocal" class="coverPrimary">New Local Game</button>
+          <button id="coverComputerFellowship">Vs CPU: Fellowship</button>
+          <button id="coverComputerSauron">Vs CPU: Sauron</button>
+        </div>
+        <div class="coverRoom">
+          <button id="coverCreateRoom">Create Room</button>
+          <div class="coverJoin">
+            <input id="coverRoomInput" maxlength="5" placeholder="Room" />
+            <button id="coverJoinRoom">Join</button>
+          </div>
+        </div>
+        <div class="coverFooter">
+          <select id="coverLanguageSelect" aria-label="Language"></select>
+        </div>
+      </div>
+    </section>
+
     <main class="app">
       <header class="topbar">
         <div>

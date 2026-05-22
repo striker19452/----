@@ -19,6 +19,7 @@ import {
 const state = {
   mode: "local",
   localGame: createGame(),
+  coverVisible: true,
   viewSide: null,
   pendingViewSide: null,
   selectedPiece: null,
@@ -42,6 +43,17 @@ const state = {
 };
 
 const el = {
+  coverScreen: document.querySelector("#coverScreen"),
+  coverKicker: document.querySelector("#coverKicker"),
+  coverTitle: document.querySelector("#coverTitle"),
+  coverSubtitle: document.querySelector("#coverSubtitle"),
+  coverLanguageSelect: document.querySelector("#coverLanguageSelect"),
+  coverNewLocal: document.querySelector("#coverNewLocal"),
+  coverComputerFellowship: document.querySelector("#coverComputerFellowship"),
+  coverComputerSauron: document.querySelector("#coverComputerSauron"),
+  coverCreateRoom: document.querySelector("#coverCreateRoom"),
+  coverJoinRoom: document.querySelector("#coverJoinRoom"),
+  coverRoomInput: document.querySelector("#coverRoomInput"),
   status: document.querySelector("#statusText"),
   languageSelect: document.querySelector("#languageSelect"),
   board: document.querySelector("#board"),
@@ -172,6 +184,7 @@ function enemyOf(side) {
 function render() {
   const view = safePassView(currentView());
   renderStaticText();
+  renderCover();
   document.body.dataset.viewer = view.viewer || "hidden";
   document.body.dataset.turn = view.turn;
   const modeText = modeLabel();
@@ -252,6 +265,15 @@ function clearEventPlayback() {
 }
 
 function renderStaticText() {
+  el.coverKicker.textContent = t("coverKicker");
+  el.coverTitle.textContent = t("coverTitle");
+  el.coverSubtitle.textContent = t("coverSubtitle");
+  el.coverNewLocal.textContent = t("newLocal");
+  el.coverComputerFellowship.textContent = t("computerFellowship");
+  el.coverComputerSauron.textContent = t("computerSauron");
+  el.coverCreateRoom.textContent = t("createRoom");
+  el.coverRoomInput.placeholder = t("roomPlaceholder");
+  el.coverJoinRoom.textContent = t("join");
   el.newLocal.textContent = t("newLocal");
   el.computerFellowship.textContent = t("computerFellowship");
   el.computerSauron.textContent = t("computerSauron");
@@ -268,6 +290,12 @@ function renderStaticText() {
   document.querySelector("#logTitle").textContent = t("log");
   el.closeResult.textContent = t("viewBoard");
   renderQuickReference();
+}
+
+function renderCover() {
+  el.coverScreen.classList.toggle("hidden", !state.coverVisible);
+  document.body.classList.toggle("coverActive", state.coverVisible);
+  if (document.activeElement !== el.coverRoomInput) el.coverRoomInput.value = el.roomInput.value;
 }
 
 function renderQuickReference() {
@@ -615,7 +643,7 @@ function regionBox(view, region) {
   const pieces = document.createElement("div");
   pieces.className = "pieces";
   for (const piece of regionPieces) pieces.append(pieceButton(view, piece));
-  for (const piece of playbackGhostPieces(region.id)) pieces.append(eventGhostButton(piece));
+  for (const piece of playbackGhostPieces(view, region.id)) pieces.append(eventGhostButton(piece));
   box.append(header, pieces);
   if (view.status === "setup" && setupCanPlace(view, region.id)) {
     box.classList.add("destination");
@@ -631,15 +659,29 @@ function regionBox(view, region) {
   return box;
 }
 
-function playbackGhostPieces(regionId) {
+function playbackGhostPieces(view, regionId) {
   const event = state.playback.activeEvent;
-  if (!event || event.type !== "defeat" || event.locationBeforeDefeat !== regionId) return [];
-  return [event.piece].filter(Boolean);
+  if (!event) return [];
+  const pieces = [];
+  if (event.type === "battleStart") pieces.push(event.attacker, event.defender);
+  if (event.type === "reveal") pieces.push(...(event.pieces || []));
+  if (event.type === "ability") pieces.push(event.source, ...(event.targets || []));
+  if (event.type === "defeat") pieces.push(event.piece);
+  const seen = new Set();
+  return pieces
+    .filter((piece) => piece && (event.type === "defeat" ? event.locationBeforeDefeat : piece.location) === regionId)
+    .filter((piece) => !view.pieces.some((current) => current.id === piece.id && current.alive && current.location === regionId))
+    .filter((piece) => {
+      if (seen.has(piece.id)) return false;
+      seen.add(piece.id);
+      return true;
+    });
 }
 
 function eventGhostButton(piece) {
   const button = document.createElement("button");
-  button.className = `piece ${piece.side} eventGhost eventDefeated`;
+  button.className = `piece ${piece.side} eventGhost`;
+  applyEventPieceClasses(button, piece);
   button.disabled = true;
   const power = piece.strength === null ? "?" : piece.strength;
   button.innerHTML = `<strong>${power}</strong><span>${pieceName(piece)}</span>`;
@@ -1466,17 +1508,26 @@ function getRememberedRoomPlayer(code) {
 
 function initLanguageSelect() {
   el.languageSelect.innerHTML = "";
+  el.coverLanguageSelect.innerHTML = "";
   for (const [code, label] of Object.entries(LANGUAGES)) {
     const option = document.createElement("option");
     option.value = code;
     option.textContent = label;
     option.selected = code === getLanguage();
     el.languageSelect.append(option);
+    el.coverLanguageSelect.append(option.cloneNode(true));
   }
 }
 
 el.languageSelect.addEventListener("change", () => {
   setLanguage(el.languageSelect.value);
+  el.coverLanguageSelect.value = el.languageSelect.value;
+  render();
+});
+
+el.coverLanguageSelect.addEventListener("change", () => {
+  setLanguage(el.coverLanguageSelect.value);
+  el.languageSelect.value = el.coverLanguageSelect.value;
   render();
 });
 
@@ -1492,7 +1543,41 @@ el.computerSauron.addEventListener("click", () => {
   startComputerGame(SIDES.SAURON);
 });
 
+el.coverNewLocal.addEventListener("click", () => {
+  startLocalGame();
+});
+
+el.coverComputerFellowship.addEventListener("click", () => {
+  startComputerGame(SIDES.FELLOWSHIP);
+});
+
+el.coverComputerSauron.addEventListener("click", () => {
+  startComputerGame(SIDES.SAURON);
+});
+
+el.coverCreateRoom.addEventListener("click", () => {
+  createOnlineRoom();
+});
+
+el.coverJoinRoom.addEventListener("click", () => {
+  el.roomInput.value = el.coverRoomInput.value;
+  joinOnlineRoom();
+});
+
+el.coverRoomInput.addEventListener("input", () => {
+  el.roomInput.value = el.coverRoomInput.value;
+});
+
+el.coverRoomInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter") joinOnlineRoom();
+});
+
+function enterGame() {
+  state.coverVisible = false;
+}
+
 function startLocalGame() {
+  enterGame();
   state.mode = "local";
   state.localGame = createGame();
   state.computer = null;
@@ -1509,6 +1594,7 @@ function startLocalGame() {
 }
 
 function startComputerGame(humanSide = null) {
+  enterGame();
   state.mode = "computer";
   state.localGame = createGame();
   state.online = null;
@@ -1530,21 +1616,30 @@ function chooseComputerSide(side) {
   render();
 }
 
-el.createRoom.addEventListener("click", async () => {
+el.createRoom.addEventListener("click", () => {
+  createOnlineRoom();
+});
+
+async function createOnlineRoom() {
   clearEventPlayback();
   clearComputerTimer();
   const response = await fetch("/api/rooms", {
     method: "POST"
   });
   state.online = await response.json();
+  enterGame();
   state.mode = "online";
   state.computer = null;
   rememberRoomPlayer(state.online.code, state.online.playerId);
   render();
   pollRoom();
+}
+
+el.joinRoom.addEventListener("click", () => {
+  joinOnlineRoom();
 });
 
-el.joinRoom.addEventListener("click", async () => {
+async function joinOnlineRoom() {
   clearEventPlayback();
   clearComputerTimer();
   const code = el.roomInput.value.trim().toUpperCase();
@@ -1558,12 +1653,13 @@ el.joinRoom.addEventListener("click", async () => {
   const data = await response.json();
   if (!response.ok) return alert(data.error);
   state.online = data;
+  enterGame();
   state.mode = "online";
   state.computer = null;
   rememberRoomPlayer(code, data.playerId);
   render();
   pollRoom();
-});
+}
 
 el.closeResult.addEventListener("click", () => {
   const view = currentView();
