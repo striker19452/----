@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node test/game.test.mjs"
+    "test": "node test/game.test.mjs",
+    "selfplay": "node test/ai-selfplay.mjs"
   }
 }

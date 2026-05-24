@@ -192,7 +192,8 @@ export function createGame(options = {}) {
     eventBatchSeq: 0,
     eventSeq: 0,
     lastEventBatchId: 0,
-    lastEvents: []
+    lastEvents: [],
+    aiMemory: makeAiMemoryState()
   };
   if (!setupMode) applyInitialPlacement(game);
   return game;
@@ -230,6 +231,15 @@ function makeSpecialState(selection = {}) {
     sauron: {
       available: [...(selection.sauron || ["palantir", "recall"])],
       used: []
+    }
+  };
+}
+
+function makeAiMemoryState() {
+  return {
+    fellowship: {},
+    sauron: {
+      frodoRegions: {}
     }
   };
 }
@@ -591,6 +601,7 @@ function movementPath(game, piece, to) {
 
 function recordMoveAction(game, piece, from, to, path, kind = "move") {
   game.actionSeq += 1;
+  updateAiMemoryForMove(game, piece, from, to);
   game.lastAction = {
     id: game.actionSeq,
     type: "pieceMoved",
@@ -602,6 +613,63 @@ function recordMoveAction(game, piece, from, to, path, kind = "move") {
     path
   };
   recordEvent(game, { type: kind === "specialMove" ? "specialMove" : "move", piece: eventPiece(piece), from, to, path });
+}
+
+function ensureAiMemory(game) {
+  if (!game.aiMemory) game.aiMemory = makeAiMemoryState();
+  if (!game.aiMemory.fellowship) game.aiMemory.fellowship = {};
+  if (!game.aiMemory.sauron) game.aiMemory.sauron = {};
+  if (!game.aiMemory.sauron.frodoRegions) game.aiMemory.sauron.frodoRegions = {};
+  return game.aiMemory;
+}
+
+function updateAiMemoryForMove(game, piece, from, to) {
+  if (!piece || piece.side !== SIDES.FELLOWSHIP || !from || !to) return;
+  const memory = ensureAiMemory(game).sauron.frodoRegions;
+  if (isRevealedToOpponent(piece)) {
+    if (piece.id === "frodo") setOnlyFrodoMemory(memory, to);
+    return;
+  }
+
+  const confidence = memory[from] || 0;
+  if (confidence <= 0) return;
+  const hiddenCount = hiddenCountBeforeMove(game, piece, from);
+  if (hiddenCount <= 1) {
+    delete memory[from];
+    memory[to] = (memory[to] || 0) + confidence;
+  } else {
+    memory[from] = confidence * (hiddenCount - 1) / hiddenCount;
+    memory[to] = (memory[to] || 0) + confidence / hiddenCount;
+  }
+  pruneFrodoMemory(memory);
+}
+
+function hiddenCountBeforeMove(game, piece, from) {
+  let count = piecesAt(game, from, piece.side).filter(isConcealed).length;
+  if (piece.location !== from && piece.alive && !isRevealedToOpponent(piece)) count += 1;
+  return Math.max(1, count);
+}
+
+function refreshKnownAiMemory(game) {
+  const memory = ensureAiMemory(game).sauron.frodoRegions;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  if (!frodo?.alive || !frodo.location) {
+    setOnlyFrodoMemory(memory, null);
+    return;
+  }
+  if (isRevealedToOpponent(frodo)) setOnlyFrodoMemory(memory, frodo.location);
+  pruneFrodoMemory(memory);
+}
+
+function setOnlyFrodoMemory(memory, regionId) {
+  for (const key of Object.keys(memory)) delete memory[key];
+  if (regionId) memory[regionId] = 1;
+}
+
+function pruneFrodoMemory(memory) {
+  for (const [regionId, confidence] of Object.entries(memory)) {
+    if (confidence < 0.01) delete memory[regionId];
+  }
 }
 
 function beginActionEvents(game) {
@@ -680,7 +748,10 @@ function forwardReachable(piece) {
 
 export function applyAction(game, side, action) {
   beginActionEvents(game);
-  return applyActionBody(game, side, action);
+  ensureAiMemory(game);
+  const result = applyActionBody(game, side, action);
+  if (result.ok) refreshKnownAiMemory(game);
+  return result;
 }
 
 function applyActionBody(game, side, action) {

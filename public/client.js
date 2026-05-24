@@ -1,5 +1,4 @@
-import { createGame, getPrivateView, applyAction, SIDES } from "./game.mjs";
-import { chooseAiAction } from "./ai.mjs";
+import { createGame, getPrivateView, applyAction, legalActions, SIDES } from "./game.mjs";
 import {
   LANGUAGES,
   getLanguage,
@@ -16,10 +15,17 @@ import {
   specialText
 } from "./i18n.mjs";
 
+const DIFFICULTIES = ["easy", "normal", "hard", "expert"];
+const difficultyStorage = globalThis.localStorage || {
+  getItem: () => null,
+  setItem: () => {}
+};
+
 const state = {
   mode: "local",
   localGame: createGame(),
   coverVisible: true,
+  selectedDifficulty: DIFFICULTIES.includes(difficultyStorage.getItem("lotr-ai-difficulty")) ? difficultyStorage.getItem("lotr-ai-difficulty") : "normal",
   viewSide: null,
   pendingViewSide: null,
   selectedPiece: null,
@@ -28,6 +34,9 @@ const state = {
   online: null,
   computer: null,
   aiTimer: null,
+  aiWorker: null,
+  aiThinking: false,
+  aiRequestId: 0,
   polling: false,
   dismissedResultGameId: null,
   seenMoveActionId: null,
@@ -48,6 +57,8 @@ const el = {
   coverTitle: document.querySelector("#coverTitle"),
   coverSubtitle: document.querySelector("#coverSubtitle"),
   coverLanguageSelect: document.querySelector("#coverLanguageSelect"),
+  coverDifficultyLabel: document.querySelector("#coverDifficultyLabel"),
+  coverDifficultySelect: document.querySelector("#coverDifficultySelect"),
   coverNewLocal: document.querySelector("#coverNewLocal"),
   coverComputerFellowship: document.querySelector("#coverComputerFellowship"),
   coverComputerSauron: document.querySelector("#coverComputerSauron"),
@@ -56,6 +67,7 @@ const el = {
   coverRoomInput: document.querySelector("#coverRoomInput"),
   status: document.querySelector("#statusText"),
   languageSelect: document.querySelector("#languageSelect"),
+  difficultySelect: document.querySelector("#difficultySelect"),
   board: document.querySelector("#board"),
   hand: document.querySelector("#hand"),
   battle: document.querySelector("#battle"),
@@ -212,7 +224,7 @@ function render() {
 
 function modeLabel() {
   if (state.mode === "online") return `${t("room")} ${state.online.code}`;
-  if (state.mode === "computer") return t("computerMode");
+  if (state.mode === "computer") return `${t("computerMode")} · ${difficultyLabel(state.computer?.difficulty || state.selectedDifficulty)}`;
   return t("localMode");
 }
 
@@ -268,6 +280,7 @@ function renderStaticText() {
   el.coverKicker.textContent = t("coverKicker");
   el.coverTitle.textContent = t("coverTitle");
   el.coverSubtitle.textContent = t("coverSubtitle");
+  el.coverDifficultyLabel.textContent = t("aiDifficulty");
   el.coverNewLocal.textContent = t("newLocal");
   el.coverComputerFellowship.textContent = t("computerFellowship");
   el.coverComputerSauron.textContent = t("computerSauron");
@@ -289,7 +302,28 @@ function renderStaticText() {
   document.querySelector("#discardsTitle").textContent = t("discards");
   document.querySelector("#logTitle").textContent = t("log");
   el.closeResult.textContent = t("viewBoard");
+  renderDifficultyOptions();
   renderQuickReference();
+}
+
+function renderDifficultyOptions() {
+  for (const select of [el.difficultySelect, el.coverDifficultySelect]) {
+    const focused = document.activeElement === select;
+    const current = select.value;
+    select.innerHTML = "";
+    for (const difficulty of DIFFICULTIES) {
+      const option = document.createElement("option");
+      option.value = difficulty;
+      option.textContent = difficultyLabel(difficulty);
+      option.selected = difficulty === state.selectedDifficulty;
+      select.append(option);
+    }
+    if (focused && current) select.value = current;
+  }
+}
+
+function difficultyLabel(difficulty) {
+  return t(`difficulty_${difficulty}`);
 }
 
 function renderCover() {
@@ -452,11 +486,13 @@ function statusText(view) {
   if (view.status === "lobby") return t("chooseSide");
   if (view.status === "setup") {
     if (state.mode === "online" && view.setup?.own.ready) return t("waitingSetup", { side: sideLabel(enemyOf(view.viewer)) });
+    if (state.mode === "computer" && state.aiThinking) return t("computerThinking");
     if (state.mode === "computer" && computerCanAct()) return t("computerThinking");
     return t("setup");
   }
   if (view.status === "game_over") return `${sideLabel(view.winner)} ${t("victory")}: ${view.reason}`;
   if (state.mode === "online" && view.turn !== view.viewer) return t("waitingMove", { side: sideLabel(view.turn) });
+  if (state.mode === "computer" && state.aiThinking) return t("computerThinking");
   if (state.mode === "computer" && computerCanAct()) return t("computerThinking");
   return t("toMove", { side: sideLabel(view.turn) });
 }
@@ -1531,6 +1567,24 @@ el.coverLanguageSelect.addEventListener("change", () => {
   render();
 });
 
+function setSelectedDifficulty(difficulty) {
+  state.selectedDifficulty = DIFFICULTIES.includes(difficulty) ? difficulty : "normal";
+  difficultyStorage.setItem("lotr-ai-difficulty", state.selectedDifficulty);
+  el.difficultySelect.value = state.selectedDifficulty;
+  el.coverDifficultySelect.value = state.selectedDifficulty;
+  if (state.mode === "computer" && state.computer) state.computer.difficulty = state.selectedDifficulty;
+  clearComputerTimer();
+  render();
+}
+
+el.difficultySelect.addEventListener("change", () => {
+  setSelectedDifficulty(el.difficultySelect.value);
+});
+
+el.coverDifficultySelect.addEventListener("change", () => {
+  setSelectedDifficulty(el.coverDifficultySelect.value);
+});
+
 el.newLocal.addEventListener("click", () => {
   startLocalGame();
 });
@@ -1599,7 +1653,7 @@ function startComputerGame(humanSide = null) {
   state.localGame = createGame();
   state.online = null;
   clearEventPlayback();
-  state.computer = humanSide ? { humanSide, aiSide: enemyOf(humanSide), difficulty: "normal" } : null;
+  state.computer = humanSide ? { humanSide, aiSide: enemyOf(humanSide), difficulty: state.selectedDifficulty } : null;
   state.viewSide = humanSide;
   state.pendingViewSide = null;
   state.selectedPiece = null;
@@ -1611,7 +1665,8 @@ function startComputerGame(humanSide = null) {
 }
 
 function chooseComputerSide(side) {
-  state.computer = { humanSide: side, aiSide: enemyOf(side), difficulty: "normal" };
+  clearComputerTimer();
+  state.computer = { humanSide: side, aiSide: enemyOf(side), difficulty: state.selectedDifficulty };
   state.viewSide = side;
   render();
 }
@@ -1715,22 +1770,41 @@ async function pollRoom() {
 
 function computerCanAct() {
   if (playbackActive() || state.mode !== "computer" || !state.computer || state.localGame.status === "game_over") return false;
-  return Boolean(chooseAiAction(state.localGame, state.computer.aiSide, { difficulty: state.computer.difficulty }));
+  return legalActions(state.localGame, state.computer.aiSide).length > 0;
 }
 
 function scheduleComputerTurn() {
-  if (!computerCanAct() || state.aiTimer || state.animatingMove) return;
+  if (state.aiTimer || state.aiThinking || state.animatingMove || !computerCanAct()) return;
   state.aiTimer = setTimeout(() => {
     state.aiTimer = null;
     runComputerTurn();
   }, 300 + Math.floor(Math.random() * 500));
 }
 
-function runComputerTurn() {
+async function runComputerTurn() {
   if (!computerCanAct()) return;
-  const action = chooseAiAction(state.localGame, state.computer.aiSide, { difficulty: state.computer.difficulty });
-  if (!action) return;
-  const result = applyAction(state.localGame, state.computer.aiSide, action);
+  const requestId = ++state.aiRequestId;
+  const aiSide = state.computer.aiSide;
+  const difficulty = state.computer.difficulty;
+  state.aiThinking = true;
+  render();
+  const action = await requestComputerAction({
+    requestId,
+    game: structuredClone(state.localGame),
+    side: aiSide,
+    difficulty
+  });
+  if (requestId !== state.aiRequestId || state.mode !== "computer" || state.computer?.aiSide !== aiSide) return;
+  state.aiThinking = false;
+  if (!computerCanAct()) {
+    render();
+    return;
+  }
+  if (!action) {
+    render();
+    return;
+  }
+  const result = applyAction(state.localGame, aiSide, action);
   if (!result.ok) {
     console.warn("Computer action failed", action, result);
     render();
@@ -1740,9 +1814,59 @@ function runComputerTurn() {
 }
 
 function clearComputerTimer() {
-  if (!state.aiTimer) return;
-  clearTimeout(state.aiTimer);
-  state.aiTimer = null;
+  state.aiRequestId += 1;
+  state.aiThinking = false;
+  if (state.aiTimer) {
+    clearTimeout(state.aiTimer);
+    state.aiTimer = null;
+  }
+  if (state.aiWorker) {
+    state.aiWorker.terminate();
+    state.aiWorker = null;
+  }
+}
+
+function requestComputerAction({ requestId, game, side, difficulty }) {
+  if (!globalThis.Worker) {
+    return Promise.resolve().then(() => fallbackComputerAction(game, side, difficulty));
+  }
+  const worker = ensureAiWorker();
+  return new Promise((resolve) => {
+    const handleMessage = (event) => {
+      if (event.data?.requestId !== requestId) return;
+      worker.removeEventListener("message", handleMessage);
+      worker.removeEventListener("error", handleError);
+      if (event.data.error) {
+        console.warn("Computer AI worker failed", event.data.error);
+        resolve(null);
+        return;
+      }
+      resolve(event.data.action || null);
+    };
+    const handleError = (event) => {
+      worker.removeEventListener("message", handleMessage);
+      worker.removeEventListener("error", handleError);
+      console.warn("Computer AI worker error", event.message || event);
+      worker.terminate();
+      if (state.aiWorker === worker) state.aiWorker = null;
+      resolve(fallbackComputerAction(game, side, difficulty));
+    };
+    worker.addEventListener("message", handleMessage);
+    worker.addEventListener("error", handleError);
+    worker.postMessage({ requestId, game, side, options: { difficulty } });
+  });
+}
+
+function ensureAiWorker() {
+  if (!state.aiWorker) {
+    state.aiWorker = new Worker(new URL("./ai-worker.mjs", import.meta.url), { type: "module" });
+  }
+  return state.aiWorker;
+}
+
+async function fallbackComputerAction(game, side, difficulty) {
+  const { chooseAiAction } = await import("./ai.mjs");
+  return chooseAiAction(game, side, { difficulty });
 }
 
 el.viewFellowship.hidden = true;

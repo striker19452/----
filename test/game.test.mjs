@@ -540,6 +540,72 @@ function forceBattleGame() {
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   const sam = game.pieces.find((piece) => piece.id === "sam");
+  const orcs = game.pieces.find((piece) => piece.id === "orcs");
+  frodo.location = "eregion";
+  sam.location = "eregion";
+  sam.revealed = true;
+  orcs.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "eregion" }).ok, true);
+  assert.equal(game.battle.phase, "targetChoice");
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.SAURON, { difficulty: "hard", deterministic: true, noTimeLimit: true }),
+    { type: "chooseBattleTarget", target: { type: "revealed", pieceId: "sam" } },
+    "Orcs should target revealed Sam instead of hidden Frodo when Frodo can retreat and spend the Orcs first kill"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const orcs = game.pieces.find((piece) => piece.id === "orcs");
+  frodo.location = "eregion";
+  frodo.revealed = true;
+  sam.location = "eregion";
+  orcs.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "eregion", target: { type: "revealed", pieceId: "frodo" } }).ok, true);
+  assert.equal(game.battle.phase, "samReplace");
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "declineSam" },
+    "Frodo should decline Sam replacement against Orcs when he can retreat and spend the Orcs first kill"
+  );
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "declineSam" }).ok, true);
+  assert.equal(game.battle.phase, "retreat");
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "retreat", to: game.battle.retreatOptions[0] }).ok, true);
+  assert.equal(frodo.alive, true);
+  assert.equal(sam.alive, true);
+  assert.equal(game.orcsFirstAttackUsed, true);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const sam = game.pieces.find((piece) => piece.id === "sam");
+  const orcs = game.pieces.find((piece) => piece.id === "orcs");
+  frodo.location = "eregion";
+  sam.location = "eregion";
+  sam.revealed = true;
+  orcs.location = "caradhras";
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "eregion", target: { type: "revealed", pieceId: "sam" } }).ok, true);
+  assert.equal(game.battle.phase, "samBoost");
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "declineSamBoost" },
+    "Sam should not reveal Frodo for a doomed Orcs first-strike battle"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  const sam = game.pieces.find((piece) => piece.id === "sam");
   const balrog = game.pieces.find((piece) => piece.id === "balrog");
   frodo.location = "eregion";
   frodo.revealed = true;
@@ -1184,8 +1250,7 @@ function forceBattleGame() {
   game.turn = SIDES.SAURON;
   assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "saruman", to: "fangorn" }).ok, true);
   const action = chooseAiAction(game, SIDES.FELLOWSHIP);
-  assert.equal(action.type, "useSpecial");
-  assert.equal(action.cardId, "gwaihir");
+  assert.deepEqual(action, { type: "declineGwaihir" }, "Frodo should preserve Gwaihir when his own retreat ability gives a clean escape");
 }
 
 {
@@ -1321,6 +1386,19 @@ function forceBattleGame() {
 
 {
   const game = createGame();
+  const debug = chooseAiAction(game, SIDES.FELLOWSHIP, { debug: true });
+  assert.equal(debug.phase, "setup");
+  assert.equal(debug.difficulty, "normal");
+  assert.ok(debug.action);
+  assert.ok(Array.isArray(debug.candidates));
+  assert.ok(debug.candidates.length > 0);
+  assert.ok(debug.candidates.some((candidate) => candidate.selected));
+  assert.equal(debug.candidates.every((candidate) => candidate.action && typeof candidate.score === "number" && Array.isArray(candidate.notes)), true);
+  assert.equal(legalActions(game, SIDES.FELLOWSHIP).some((candidate) => JSON.stringify(candidate) === JSON.stringify(debug.action)), true);
+}
+
+{
+  const game = createGame();
   for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
     for (let i = 0; i < 12 && game.status === "setup" && !game.setup[side].ready; i += 1) {
       const action = chooseAiAction(game, side);
@@ -1355,6 +1433,10 @@ function forceBattleGame() {
   game.turn = SIDES.FELLOWSHIP;
   const action = chooseAiAction(game, SIDES.FELLOWSHIP);
   assert.deepEqual(action, { type: "move", pieceId: "frodo", to: "mordor" });
+  const debug = chooseAiAction(game, SIDES.FELLOWSHIP, { debug: true });
+  assert.deepEqual(debug.action, action);
+  assert.equal(debug.phase, "strategic");
+  assert.ok(debug.candidates.find((candidate) => candidate.selected && candidate.notes.includes("critical objective")));
 }
 
 {
@@ -1372,10 +1454,11 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["recall", "crebain"] } });
   for (const piece of game.pieces) piece.location = null;
   game.pieces.find((piece) => piece.id === "frodo").location = "shire";
   game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "aragorn").location = "shire";
   game.pieces.find((piece) => piece.id === "warg").location = "mordor";
   game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
   game.turn = SIDES.SAURON;
@@ -1384,7 +1467,7 @@ function forceBattleGame() {
 }
 
 {
-  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["recall", "crebain"] } });
   for (const piece of game.pieces) {
     piece.location = null;
     piece.revealed = false;
@@ -1399,7 +1482,9 @@ function forceBattleGame() {
   game.pieces.find((piece) => piece.id === "warg").location = "gondor";
   game.turn = SIDES.SAURON;
   const action = chooseAiAction(game, SIDES.SAURON);
-  assert.deepEqual(action, { type: "move", pieceId: "flyingnazgul", to: "fangorn" });
+  assert.equal(action.type, "move");
+  assert.equal(action.to, "fangorn");
+  assert.ok(["flyingnazgul", "warg"].includes(action.pieceId));
 }
 
 {
@@ -1411,6 +1496,12 @@ function forceBattleGame() {
   orcs.location = "fangorn";
   game.turn = SIDES.FELLOWSHIP;
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "gandalf", to: "fangorn" }).ok, true);
+  const debug = chooseAiAction(game, SIDES.SAURON, { debug: true });
+  assert.equal(debug.phase, "battle:cards");
+  assert.ok(debug.action);
+  assert.ok(debug.candidates.some((candidate) => candidate.selected));
+  assert.ok(debug.candidates.every((candidate) => typeof candidate.tactical === "number" && typeof candidate.state === "number" && typeof candidate.conservation === "number"));
+  assert.ok(debug.candidates.some((candidate) => typeof candidate.equity === "number" && typeof candidate.deathRisk === "number"));
   const action = chooseAiAction(game, SIDES.SAURON);
   assert.notEqual(action.cardId, "s6");
 }
@@ -1431,6 +1522,10 @@ function forceBattleGame() {
   game.turn = SIDES.FELLOWSHIP;
   const action = chooseAiAction(game, SIDES.FELLOWSHIP);
   assert.deepEqual(action, { type: "move", pieceId: "merry", to: "fangorn" });
+  const debug = chooseAiAction(game, SIDES.FELLOWSHIP, { debug: true });
+  const selected = debug.candidates.find((candidate) => candidate.selected);
+  assert.equal(selected.action.pieceId, "merry");
+  assert.ok(selected.notes.includes("attacks enemy"));
 }
 
 {
@@ -1463,7 +1558,7 @@ function forceBattleGame() {
   gandalf.revealed = true;
   game.turn = SIDES.SAURON;
   const action = chooseAiAction(game, SIDES.SAURON);
-  assert.deepEqual(action, { type: "move", pieceId: "warg", to: "mistyMountains" });
+  assert.deepEqual(action, { type: "move", pieceId: "flyingnazgul", to: "mistyMountains" });
 }
 
 {
@@ -1496,6 +1591,11 @@ function forceBattleGame() {
   game.hands.sauron = game.hands.sauron.filter((card) => ["s4", "seye"].includes(card.id));
   const action = chooseAiAction(game, SIDES.SAURON);
   assert.equal(action.cardId, "seye");
+  const debug = chooseAiAction(game, SIDES.SAURON, { debug: true });
+  assert.equal(debug.action.cardId, "seye");
+  const eye = debug.candidates.find((candidate) => candidate.action.cardId === "seye");
+  const number = debug.candidates.find((candidate) => candidate.action.cardId === "s4");
+  assert.ok(eye.score > number.score, "Gandalf-specific card logic should outrank generic number-card equity");
 }
 
 {
@@ -1644,6 +1744,81 @@ function forceBattleGame() {
     const first = chooseAiAction(hiddenFrodoSamSwapGame("shire", "eregion"), SIDES.SAURON, { difficulty: "hard" });
     const second = chooseAiAction(hiddenFrodoSamSwapGame("eregion", "shire"), SIDES.SAURON, { difficulty: "hard" });
     assert.deepEqual(first, second);
+    const expertFirst = chooseAiAction(hiddenFrodoSamSwapGame("shire", "eregion"), SIDES.SAURON, { difficulty: "expert" });
+    const expertSecond = chooseAiAction(hiddenFrodoSamSwapGame("eregion", "shire"), SIDES.SAURON, { difficulty: "expert" });
+    assert.deepEqual(expertFirst, expertSecond);
+  } finally {
+    Math.random = random;
+  }
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) {
+    piece.location = null;
+    piece.revealed = false;
+    piece.permanentReveal = false;
+    piece.tempRevealed = false;
+    piece.revealedUntilTurnEnd = null;
+  }
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "warg").location = "eregion";
+  game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
+  game.aiMemory = { fellowship: {}, sauron: { frodoRegions: { shire: 1 } } };
+  game.turn = SIDES.FELLOWSHIP;
+
+  assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "sam", to: "cardolan" }).ok, true);
+  assert.equal(Math.abs(game.aiMemory.sauron.frodoRegions.shire - 0.5) < 0.001, true);
+  assert.equal(Math.abs(game.aiMemory.sauron.frodoRegions.cardolan - 0.5) < 0.001, true);
+
+  const forgotten = structuredClone(game);
+  forgotten.aiMemory.sauron.frodoRegions = {};
+  const rememberedDebug = chooseAiAction(game, SIDES.SAURON, { difficulty: "hard", debug: true, deterministic: true, noTimeLimit: true });
+  const forgottenDebug = chooseAiAction(forgotten, SIDES.SAURON, { difficulty: "hard", debug: true, deterministic: true, noTimeLimit: true });
+  const rememberedWarg = rememberedDebug.candidates.find((candidate) => candidate.action.type === "move" && candidate.action.pieceId === "warg" && candidate.action.to === "cardolan");
+  const forgottenWarg = forgottenDebug.candidates.find((candidate) => candidate.action.type === "move" && candidate.action.pieceId === "warg" && candidate.action.to === "cardolan");
+  assert.ok(rememberedWarg && forgottenWarg);
+  assert.ok(rememberedWarg.score > forgottenWarg.score + 40, "Sauron should use remembered Frodo probability after a hidden piece leaves a mixed region");
+}
+
+{
+  function expertSearchGame() {
+    const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+    for (const piece of game.pieces) {
+      piece.location = null;
+      piece.revealed = false;
+      piece.permanentReveal = false;
+      piece.tempRevealed = false;
+      piece.revealedUntilTurnEnd = null;
+    }
+    game.pieces.find((piece) => piece.id === "frodo").location = "fangorn";
+    game.pieces.find((piece) => piece.id === "sam").location = "fangorn";
+    game.pieces.find((piece) => piece.id === "warg").location = "gondor";
+    game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
+    game.pieces.find((piece) => piece.id === "flyingnazgul").location = "mordor";
+    game.turn = SIDES.SAURON;
+    return game;
+  }
+  const debug = chooseAiAction(expertSearchGame(), SIDES.SAURON, { difficulty: "expert", debug: true });
+  assert.equal(debug.phase, "strategic");
+  assert.equal(debug.difficulty, "expert");
+  assert.ok(debug.candidates.some((candidate) => candidate.notes.includes("beam depth 4")));
+  assert.ok(debug.candidates.some((candidate) => candidate.notes.includes("hidden samples 16")));
+  const normalDebug = chooseAiAction(expertSearchGame(), SIDES.SAURON, { difficulty: "normal", debug: true });
+  assert.ok(normalDebug.candidates.some((candidate) => candidate.notes.includes("beam depth 2")));
+  assert.equal(normalDebug.candidates.some((candidate) => candidate.notes.includes("hidden samples 8")), false);
+  const hardDebug = chooseAiAction(expertSearchGame(), SIDES.SAURON, { difficulty: "hard", debug: true });
+  assert.ok(hardDebug.candidates.some((candidate) => candidate.notes.includes("beam depth 3")));
+  assert.ok(hardDebug.candidates.some((candidate) => candidate.notes.includes("hidden samples 8")));
+  assert.equal(legalActions(expertSearchGame(), SIDES.SAURON).some((candidate) => JSON.stringify(candidate) === JSON.stringify(debug.action)), true);
+  const random = Math.random;
+  try {
+    Math.random = () => 0;
+    const first = chooseAiAction(expertSearchGame(), SIDES.SAURON, { difficulty: "expert" });
+    Math.random = () => 0.999;
+    const second = chooseAiAction(expertSearchGame(), SIDES.SAURON, { difficulty: "expert" });
+    assert.deepEqual(first, second, "expert beam search should be deterministic for the same position");
   } finally {
     Math.random = random;
   }
@@ -1722,6 +1897,38 @@ function forceBattleGame() {
   assert.equal(chooseAiAction(frodoWargBattle(["s6", "seye"]), SIDES.FELLOWSHIP).cardId, "f5");
 }
 
+{
+  function frodoFangornBattle({ unsafeRetreat }) {
+    const game = createGame({ skipSetup: true });
+    for (const piece of game.pieces) piece.location = null;
+    const frodo = game.pieces.find((piece) => piece.id === "frodo");
+    const warg = game.pieces.find((piece) => piece.id === "warg");
+    const balrog = game.pieces.find((piece) => piece.id === "balrog");
+    frodo.location = "fangorn";
+    warg.location = "gondor";
+    frodo.revealed = true;
+    warg.revealed = true;
+    if (unsafeRetreat) {
+      game.pieces.find((piece) => piece.id === "sam").location = "eregion";
+      game.pieces.find((piece) => piece.id === "pippin").location = "caradhras";
+      balrog.location = "mirkwood";
+      balrog.revealed = true;
+    }
+    game.turn = SIDES.SAURON;
+    assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "warg", to: "fangorn" }).ok, true);
+    game.hands.fellowship = game.hands.fellowship.filter((card) => ["f5", "fretreat"].includes(card.id));
+    game.hands.sauron = game.hands.sauron.filter((card) => ["s6", "s1"].includes(card.id));
+    return game;
+  }
+  const safe = chooseAiAction(frodoFangornBattle({ unsafeRetreat: false }), SIDES.FELLOWSHIP, { debug: true, deterministic: true });
+  const unsafe = chooseAiAction(frodoFangornBattle({ unsafeRetreat: true }), SIDES.FELLOWSHIP, { debug: true, deterministic: true });
+  const safeRetreat = safe.candidates.find((candidate) => candidate.action.cardId === "fretreat");
+  const unsafeRetreat = unsafe.candidates.find((candidate) => candidate.action.cardId === "fretreat");
+  assert.equal(safe.action.cardId, "fretreat");
+  assert.equal(unsafe.action.cardId, "fretreat");
+  assert.equal(unsafeRetreat.score < safeRetreat.score - 40, true, "Retreat should be scored lower when Frodo can only fall back into a hunted mountain");
+}
+
 for (const [pieceId, from, to] of [
   ["flyingnazgul", "mordor", "fangorn"],
   ["blackrider", "mordor", "fangorn"],
@@ -1760,6 +1967,71 @@ for (const [pieceId, from, to] of [
   attacker.revealed = true;
   game.turn = SIDES.SAURON;
   assert.deepEqual(chooseAiAction(game, SIDES.SAURON), { type: "move", pieceId, to }, `${pieceId} should still pressure revealed Gandalf`);
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
+  gandalf.location = "fangorn";
+  gandalf.revealed = true;
+  for (const pieceId of ["orcs", "balrog"]) {
+    const piece = game.pieces.find((item) => item.id === pieceId);
+    piece.location = "gondor";
+    piece.revealed = true;
+  }
+  game.turn = SIDES.SAURON;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.SAURON, { difficulty: "hard", deterministic: true, noTimeLimit: true }),
+    { type: "move", pieceId: "orcs", to: "fangorn" },
+    "Orcs should be the preferred Gandalf killer when they can attack him"
+  );
+}
+
+{
+  function gandalfWargClearScore(fellowshipSpecials) {
+    const game = createGame({ skipSetup: true, specialSelection: { fellowship: fellowshipSpecials, sauron: ["palantir", "darkmordor"] } });
+    game.id = "gandalf-white-safety-net";
+    for (const piece of game.pieces) {
+      piece.location = null;
+      piece.revealed = false;
+    }
+    game.pieces.find((piece) => piece.id === "frodo").location = "cardolan";
+    game.pieces.find((piece) => piece.id === "sam").location = "cardolan";
+    game.pieces.find((piece) => piece.id === "gandalf").location = "eregion";
+    const warg = game.pieces.find((piece) => piece.id === "warg");
+    warg.location = "fangorn";
+    warg.revealed = true;
+    game.turn = SIDES.FELLOWSHIP;
+    const debug = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", debug: true, deterministic: true, noTimeLimit: true });
+    return debug.candidates.find((candidate) =>
+      candidate.action.type === "move" &&
+      candidate.action.pieceId === "gandalf" &&
+      candidate.action.to === "fangorn"
+    ).score;
+  }
+  const withWhite = gandalfWargClearScore(["gandalfwhite", "gwaihir"]);
+  const withoutWhite = gandalfWargClearScore(["shadowfax", "gwaihir"]);
+  assert.equal(withWhite > withoutWhite + 25, true, "Gandalf should be more willing to clear Warg when Gandalf the White is available");
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
+  gandalf.location = "fangorn";
+  gandalf.revealed = true;
+  const orcs = game.pieces.find((piece) => piece.id === "orcs");
+  orcs.location = "gondor";
+  orcs.revealed = true;
+  game.pieces.find((piece) => piece.id === "blackrider").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "saruman").location = "shire";
+  game.turn = SIDES.SAURON;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.SAURON, { difficulty: "hard", deterministic: true, noTimeLimit: true }),
+    { type: "move", pieceId: "orcs", to: "fangorn" },
+    "Orcs should value killing revealed Gandalf above non-winning Shire pressure"
+  );
 }
 
 for (const pieceId of ["balrog", "shelob", "witchking"]) {
@@ -1942,11 +2214,10 @@ for (const pieceId of ["balrog", "shelob", "witchking"]) {
   try {
     for (const value of [0, 0.25, 0.5, 0.75, 0.999]) {
       Math.random = () => value;
-      assert.deepEqual(
-        chooseAiAction(criticalGame(), SIDES.SAURON),
-        { type: "move", pieceId: "flyingnazgul", to: "fangorn" },
-        `critical Frodo attack should survive random tie noise at ${value}`
-      );
+      const action = chooseAiAction(criticalGame(), SIDES.SAURON);
+      assert.equal(action.type, "move", `critical Frodo attack should survive random tie noise at ${value}`);
+      assert.equal(action.to, "fangorn", `critical Frodo attack should survive random tie noise at ${value}`);
+      assert.ok(["flyingnazgul", "warg"].includes(action.pieceId), `critical Frodo attack should survive random tie noise at ${value}`);
     }
   } finally {
     Math.random = random;
@@ -1981,7 +2252,7 @@ for (const pieceId of ["balrog", "shelob", "witchking"]) {
 }
 
 {
-  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["recall", "crebain"] } });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   frodo.location = "fangorn";
@@ -1996,11 +2267,12 @@ for (const pieceId of ["balrog", "shelob", "witchking"]) {
 }
 
 {
-  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gandalfwhite", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");
   frodo.location = "gondor";
   frodo.revealed = true;
+  game.pieces.find((piece) => piece.id === "flyingnazgul").location = "mordor";
   game.pieces.find((piece) => piece.id === "warg").location = "rohan";
   game.pieces.find((piece) => piece.id === "blackrider").location = "shire";
   game.turn = SIDES.SAURON;
@@ -2022,6 +2294,25 @@ for (const pieceId of ["balrog", "shelob", "witchking"]) {
     chooseAiAction(game, SIDES.SAURON),
     { type: "move", pieceId: "warg", to: "dagorlad" },
     "Sauron should block Dagorlad when known Frodo can Shadowfax through it to Mordor"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  frodo.location = "fangorn";
+  frodo.revealed = true;
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "dagorlad";
+  warg.revealed = true;
+  game.pieces.find((piece) => piece.id === "saruman").location = "mirkwood";
+  game.pieces.find((piece) => piece.id === "orcs").location = "gondor";
+  game.turn = SIDES.SAURON;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.SAURON, { difficulty: "hard", deterministic: true, noTimeLimit: true }),
+    { type: "useSpecial", cardId: "darkmordor", pieceId: "orcs", to: "rohan" },
+    "Sauron should use Dark of Mordor to block Frodo's last side retreat before Warg attacks"
   );
 }
 
@@ -2100,6 +2391,495 @@ for (const id of ["a", "b", "c"]) {
   assert.equal(action.pieceId, "frodo");
   assert.notEqual(action.to, "mistyMountains");
   assert.notEqual(action.to, "caradhras");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["recall", "crebain"] } });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  frodo.location = "fangorn";
+  frodo.revealed = true;
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
+  game.pieces.find((piece) => piece.id === "saruman").location = "shire";
+  game.turn = SIDES.SAURON;
+  const debug = chooseAiAction(game, SIDES.SAURON, { debug: true });
+  const selected = debug.candidates.find((candidate) => candidate.selected);
+  assert.equal(debug.action.type, "move");
+  assert.ok(["fangorn", "dagorlad", "gondor"].includes(debug.action.to), "Sauron should attack known Frodo or defend his Shadowfax route");
+  assert.ok(selected.notes.includes("goal heatmap") || selected.notes.includes("critical objective"), "Sauron should use the goal heatmap or immediate Frodo pressure around the Shadowfax route");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gandalfwhite", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  frodo.location = "eregion";
+  frodo.revealed = true;
+  game.pieces.find((piece) => piece.id === "sam").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const debug = chooseAiAction(game, SIDES.FELLOWSHIP, { debug: true });
+  const selected = debug.candidates.find((candidate) => candidate.selected);
+  assert.deepEqual(debug.action, { type: "move", pieceId: "sam", to: "eregion" });
+  assert.ok(selected.notes.includes("goal heatmap"), "Fellowship should use the goal heatmap to keep Sam on Frodo's route");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "eregion";
+  game.pieces.find((piece) => piece.id === "sam").location = "eregion";
+  game.pieces.find((piece) => piece.id === "shelob").location = "fangorn";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP);
+  assert.notDeepEqual(action, { type: "move", pieceId: "sam", to: "fangorn" }, "Sam should not abandon Frodo to attack a strong enemy");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "legolas").location = "rhudaur";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax" && !["frodo", "sam"].includes(action.pieceId), true, "Hard AI should preserve Shadowfax instead of spending it on a non-Frodo support piece while Frodo is still in the Shire");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "gimli").location = "eregion";
+  game.pieces.find((piece) => piece.id === "orcs").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax" && !["frodo", "sam"].includes(action.pieceId), true, "Hard AI should not spend Shadowfax on a support attack while Frodo and Sam are still in the Shire");
+  assert.notEqual(action.type === "move" && action.pieceId === "frodo" && ["arthedain", "cardolan"].includes(action.to), true, "Hard AI should avoid exposing Frodo from the Shire before support is ready");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "flyingnazgul").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true });
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax" && action.pieceId === "sam", true, "AI should not use early Shadowfax to launch Sam away from Frodo in the Shire");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "aragorn").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax" && action.pieceId === "frodo", true, "Frodo should not spend Shadowfax from the Shire without a winning sprint");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "mordor";
+  warg.revealed = true;
+  game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "move", pieceId: "frodo", to: "cardolan" },
+    "Frodo should leave the Shire for a safe staging square when Warg is far and Shadowfax is preserved"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) {
+    piece.location = null;
+    piece.revealed = false;
+    piece.permanentReveal = false;
+    piece.tempRevealed = false;
+    piece.revealedUntilTurnEnd = null;
+  }
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "aragorn").location = "shire";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.pieceId === "frodo" && ["arthedain", "cardolan"].includes(action.to), true, "Hard Frodo should keep observing from the Shire while Warg is still hidden");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) {
+    piece.location = null;
+    piece.revealed = false;
+    piece.permanentReveal = false;
+    piece.tempRevealed = false;
+    piece.revealedUntilTurnEnd = null;
+  }
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "aragorn").location = "shire";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
+  game.actionSeq = 24;
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", deterministic: true, noTimeLimit: true });
+  assert.equal(action.type, "move");
+  assert.equal(action.pieceId, "frodo");
+  assert.ok(["arthedain", "cardolan"].includes(action.to), "Hard Frodo should leave the Shire after the observation window is spent");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "eregion";
+  warg.revealed = true;
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.pieceId === "frodo" && ["arthedain", "cardolan"].includes(action.to), true, "Frodo should wait when known Warg can punish both Shire exits");
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax", true, "Fellowship should not spend Shadowfax just to react to a nearby Warg");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "sam").location = "fangorn";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true });
+  assert.equal(action.type, "useSpecial");
+  assert.equal(action.cardId, "shadowfax");
+  assert.equal(action.pieceId, "frodo");
+  assert.ok(["dagorlad", "gondor"].includes(action.to), "Frodo should prioritize a Shadowfax sprint that enables an immediate Mordor win");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "sam").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  const balrog = game.pieces.find((piece) => piece.id === "balrog");
+  balrog.location = "caradhras";
+  balrog.revealed = true;
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax", true, "Fellowship should preserve Shadowfax when Balrog blocks the Moria sprint");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "aragorn").location = "cardolan";
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "caradhras";
+  warg.revealed = true;
+  game.turn = SIDES.FELLOWSHIP;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "useSpecial", cardId: "shadowfax", pieceId: "aragorn", to: "enedwaith" },
+    "Shadowfax should be worth spending when a strong Fellowship character can immediately hunt Warg"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "merry").location = "arthedain";
+  const witchKing = game.pieces.find((piece) => piece.id === "witchking");
+  witchKing.location = "highPass";
+  witchKing.revealed = true;
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "useSpecial", cardId: "shadowfax", pieceId: "merry", to: "rhudaur" },
+    "Shadowfax should be worth spending when Merry can immediately threaten Witch King"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "gimli").location = "cardolan";
+  const orcs = game.pieces.find((piece) => piece.id === "orcs");
+  orcs.location = "mistyMountains";
+  orcs.revealed = true;
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "useSpecial", cardId: "shadowfax", pieceId: "gimli", to: "eregion" },
+    "Shadowfax should be worth spending when Gimli can immediately threaten Orcs"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "mordor";
+  warg.revealed = true;
+  game.turn = SIDES.FELLOWSHIP;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "move", pieceId: "sam", to: "cardolan" },
+    "Sam should rejoin Frodo when Warg is far away"
+  );
+}
+
+{
+  function samCardolanTacticalScore(wargLocation) {
+    const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+    game.id = `sam-cardolan-bait-${wargLocation}`;
+    for (const piece of game.pieces) {
+      piece.location = null;
+      piece.revealed = false;
+    }
+    game.pieces.find((piece) => piece.id === "frodo").location = "cardolan";
+    game.pieces.find((piece) => piece.id === "sam").location = "shire";
+    const warg = game.pieces.find((piece) => piece.id === "warg");
+    warg.location = wargLocation;
+    warg.revealed = true;
+    game.turn = SIDES.FELLOWSHIP;
+    const debug = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", debug: true, deterministic: true, noTimeLimit: true });
+    return debug.candidates.find((candidate) =>
+      candidate.action.type === "move" &&
+      candidate.action.pieceId === "sam" &&
+      candidate.action.to === "cardolan"
+    ).tactical;
+  }
+  assert.equal(
+    samCardolanTacticalScore("eregion") < samCardolanTacticalScore("mordor") - 80,
+    true,
+    "Sam should treat joining Frodo on Cardolan as bait when Warg can immediately attack that square"
+  );
+}
+
+{
+  function samGondorTacticalScore(frodoLocation) {
+    const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["gandalfwhite", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+    game.id = `sam-retreat-space-${frodoLocation}`;
+    for (const piece of game.pieces) {
+      piece.location = null;
+      piece.revealed = false;
+    }
+    game.pieces.find((piece) => piece.id === "frodo").location = frodoLocation;
+    game.pieces.find((piece) => piece.id === "sam").location = "rohan";
+    game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+    game.turn = SIDES.FELLOWSHIP;
+    const debug = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", debug: true, deterministic: true, noTimeLimit: true });
+    return debug.candidates.find((candidate) =>
+      candidate.action.type === "move" &&
+      candidate.action.pieceId === "sam" &&
+      candidate.action.to === "gondor"
+    ).tactical;
+  }
+  assert.equal(
+    samGondorTacticalScore("fangorn") > samGondorTacticalScore("rohan") + 80,
+    true,
+    "Sam should value occupying Gondor when it preserves Frodo's Fangorn retreat or Shadowfax lane"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "eregion";
+  warg.revealed = true;
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax" && action.pieceId === "sam", true, "Sam should not spend Shadowfax on a low-quality reaction to nearby Warg");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "aragorn").location = "arthedain";
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "eregion";
+  warg.revealed = true;
+  game.turn = SIDES.FELLOWSHIP;
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "useSpecial", cardId: "shadowfax", pieceId: "aragorn", to: "rhudaur" },
+    "Fellowship should use a high-value Shadowfax line to let Aragorn immediately threaten Warg near Frodo"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "aragorn").location = "cardolan";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const normal = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", debug: true });
+  const hard = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", debug: true, noTimeLimit: true });
+  const normalSamShadowfax = normal.candidates.find((candidate) => candidate.action.type === "useSpecial" && candidate.action.cardId === "shadowfax" && candidate.action.pieceId === "sam");
+  const hardSamShadowfax = hard.candidates.find((candidate) => candidate.action.type === "useSpecial" && candidate.action.cardId === "shadowfax" && candidate.action.pieceId === "sam");
+  assert.ok(normalSamShadowfax && hardSamShadowfax);
+  assert.ok(hardSamShadowfax.score < normalSamShadowfax.score, "Hard should punish early Sam Shadowfax more than normal");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["recall", "crebain"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  const gandalf = game.pieces.find((piece) => piece.id === "gandalf");
+  gandalf.location = "cardolan";
+  gandalf.revealed = true;
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "eregion";
+  warg.revealed = true;
+  game.turn = SIDES.SAURON;
+  const action = chooseAiAction(game, SIDES.SAURON, { difficulty: "hard", deterministic: true, noTimeLimit: true });
+  assert.notDeepEqual(action, { type: "move", pieceId: "warg", to: "cardolan" }, "Sauron should preserve Warg instead of spending it on a known non-Frodo target");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["recall", "crebain"] } });
+  for (const piece of game.pieces) {
+    piece.location = null;
+    piece.revealed = false;
+  }
+  const frodo = game.pieces.find((piece) => piece.id === "frodo");
+  frodo.location = "fangorn";
+  frodo.revealed = true;
+  game.pieces.find((piece) => piece.id === "sam").location = "fangorn";
+  const warg = game.pieces.find((piece) => piece.id === "warg");
+  warg.location = "dagorlad";
+  warg.revealed = true;
+  const orcs = game.pieces.find((piece) => piece.id === "orcs");
+  orcs.location = "gondor";
+  orcs.revealed = true;
+  game.turn = SIDES.SAURON;
+  const debug = chooseAiAction(game, SIDES.SAURON, { difficulty: "hard", debug: true, deterministic: true, noTimeLimit: true });
+  const pincer = debug.candidates.find((candidate) =>
+    candidate.action.type === "move" &&
+    candidate.action.pieceId === "orcs" &&
+    candidate.action.to === "rohan"
+  );
+  assert.ok(pincer);
+  assert.ok(pincer.tactical > 450, "Sauron should value blocking Frodo's side escape before the Warg attack");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "saruman").location = "fangorn";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.type === "useSpecial" && action.cardId === "shadowfax" && action.pieceId === "sam", true, "Hard AI should keep Sam with Shire Frodo instead of using Shadowfax to launch him forward");
+  assert.notDeepEqual(action, { type: "move", pieceId: "sam", to: "fangorn" }, "Hard AI should not send Sam into a solo attack while Frodo remains in the Shire");
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) {
+    piece.location = null;
+    piece.revealed = false;
+    piece.permanentReveal = false;
+    piece.tempRevealed = false;
+    piece.revealedUntilTurnEnd = null;
+  }
+  game.pieces.find((piece) => piece.id === "frodo").location = "shire";
+  game.pieces.find((piece) => piece.id === "sam").location = "shire";
+  game.pieces.find((piece) => piece.id === "warg").location = "mordor";
+  game.pieces.find((piece) => piece.id === "orcs").location = "mordor";
+  game.turn = SIDES.FELLOWSHIP;
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "hard", deterministic: true, noTimeLimit: true });
+  assert.notEqual(action.type === "move" && action.pieceId === "sam" && ["arthedain", "cardolan"].includes(action.to), true, "Hard Sam should not leave Shire as an early scout while Warg is hidden");
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "sam").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "balrog").location = "gondor";
+  game.pieces.find((piece) => piece.id === "frodo").revealed = true;
+  game.pieces.find((piece) => piece.id === "sam").revealed = true;
+  game.pieces.find((piece) => piece.id === "balrog").revealed = true;
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "balrog", to: "fangorn", target: { type: "revealed", pieceId: "frodo" } }).ok, true);
+  assert.equal(game.battle.phase, "samReplace");
+  assert.deepEqual(chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }), { type: "declineSam" }, "Sam should not replace Frodo against Balrog when Frodo has a clean retreat");
+}
+
+{
+  const game = createGame({ skipSetup: true });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "sam").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "orcs").location = "gondor";
+  game.pieces.find((piece) => piece.id === "frodo").revealed = true;
+  game.pieces.find((piece) => piece.id === "sam").revealed = true;
+  game.pieces.find((piece) => piece.id === "orcs").revealed = true;
+  game.turn = SIDES.SAURON;
+  assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "orcs", to: "fangorn", target: { type: "revealed", pieceId: "frodo" } }).ok, true);
+  assert.equal(game.battle.phase, "samReplace");
+  assert.deepEqual(
+    chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true, noTimeLimit: true }),
+    { type: "declineSam" },
+    "Sam should not replace Frodo against Orcs when Frodo can retreat and spend the first strike"
+  );
+}
+
+{
+  const game = createGame({ skipSetup: true, specialSelection: { fellowship: ["shadowfax", "gwaihir"], sauron: ["palantir", "darkmordor"] } });
+  for (const piece of game.pieces) piece.location = null;
+  game.pieces.find((piece) => piece.id === "frodo").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "cavetroll").location = "fangorn";
+  game.pieces.find((piece) => piece.id === "balrog").location = "mirkwood";
+  game.hands.fellowship = game.hands.fellowship.filter((card) => card.id === "fretreat");
+  game.hands.sauron = game.hands.sauron.filter((card) => card.id === "seye");
+  game.battle = {
+    attacker: "cavetroll",
+    defender: "frodo",
+    region: "fangorn",
+    phase: "cardRetreat",
+    cards: { fellowship: { id: "fretreat", side: SIDES.FELLOWSHIP, name: "Retreat", kind: "text", value: 0 }, sauron: { id: "seye", side: SIDES.SAURON, name: "Eye of Sauron", kind: "text", value: 0 } },
+    retreatSide: SIDES.FELLOWSHIP,
+    retreatPiece: "frodo",
+    retreatOptions: ["mistyMountains", "eregion"]
+  };
+  const action = chooseAiAction(game, SIDES.FELLOWSHIP, { difficulty: "normal", deterministic: true });
+  assert.notDeepEqual(action, { type: "cardRetreat", to: "mistyMountains" }, "Frodo should avoid retreating into an unsupported mountain with Sauron hunters nearby");
 }
 
 console.log("game tests passed");

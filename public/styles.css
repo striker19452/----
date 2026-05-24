@@ -163,7 +163,8 @@ input {
 }
 
 .coverActions,
-.coverRoom {
+.coverRoom,
+.coverDifficulty {
   display: grid;
   gap: 10px;
   width: min(360px, 100%);
@@ -199,6 +200,17 @@ input {
 .coverScreen .coverPrimary {
   border-color: rgba(224, 180, 83, 0.82);
   background: linear-gradient(135deg, rgba(124, 48, 38, 0.92), rgba(37, 92, 95, 0.88));
+}
+
+.coverDifficulty {
+  gap: 6px;
+  color: #e7d8bd;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.coverDifficulty select {
+  width: 100%;
 }
 
 .coverJoin {
@@ -314,6 +326,10 @@ h2 {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+#difficultySelect {
+  width: 7.4rem;
 }
 
 .waitingArea {
@@ -1181,7 +1197,8 @@ body[data-viewer="sauron"] .piece.sauron {
   }
 
   .coverActions,
-  .coverRoom {
+  .coverRoom,
+  .coverDifficulty {
     width: 100%;
   }
 }
