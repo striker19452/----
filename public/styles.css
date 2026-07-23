@@ -99,19 +99,23 @@ input {
 }
 
 .coverScreen {
+  --cover-edge: clamp(18px, 4vw, 64px);
   position: fixed;
   inset: 0;
   z-index: 1500;
   display: grid;
   align-items: center;
   min-height: 100vh;
-  padding: clamp(22px, 5vw, 72px);
-  background:
-    linear-gradient(90deg, rgba(10, 12, 14, 0.9) 0%, rgba(15, 13, 14, 0.78) 26%, rgba(28, 17, 18, 0.34) 56%, rgba(10, 12, 14, 0.3) 100%),
-    linear-gradient(0deg, rgba(5, 6, 7, 0.78) 0%, rgba(5, 6, 7, 0) 34%),
-    url("/resources/cover.png") center / cover no-repeat;
-  color: #fff8e8;
-  overflow: hidden;
+  min-height: 100svh;
+  padding:
+    max(var(--cover-edge), env(safe-area-inset-top))
+    max(var(--cover-edge), env(safe-area-inset-right))
+    max(var(--cover-edge), env(safe-area-inset-bottom))
+    max(var(--cover-edge), env(safe-area-inset-left));
+  background: oklch(15% 0.012 40);
+  color: oklch(96% 0.035 82);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .coverScreen.hidden {
@@ -122,7 +126,13 @@ input {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 0 1px rgba(255, 232, 174, 0.08), inset 0 -120px 140px rgba(0, 0, 0, 0.45);
+  background:
+    linear-gradient(90deg, rgba(10, 12, 14, 0.9) 0%, rgba(15, 13, 14, 0.76) 28%, rgba(15, 13, 14, 0.22) 58%, rgba(10, 12, 14, 0.08) 100%),
+    linear-gradient(0deg, rgba(5, 6, 7, 0.7) 0%, rgba(5, 6, 7, 0) 34%),
+    url("/resources/cover.png") center / contain no-repeat;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 232, 174, 0.08),
+    inset 0 -120px 140px rgba(0, 0, 0, 0.36);
 }
 
 .coverContent {
@@ -132,6 +142,10 @@ input {
   display: grid;
   gap: 16px;
   text-shadow: 0 2px 18px rgba(0, 0, 0, 0.7);
+}
+
+.coverContent > * {
+  min-width: 0;
 }
 
 .coverKicker {
@@ -177,6 +191,7 @@ input {
 .coverScreen button,
 .coverScreen input,
 .coverScreen select {
+  min-width: 0;
   min-height: 44px;
   border-color: rgba(230, 201, 134, 0.44);
   background: rgba(13, 16, 18, 0.72);
@@ -194,7 +209,13 @@ input {
 .coverScreen button:focus-visible {
   border-color: #e0b453;
   background: rgba(34, 30, 24, 0.86);
-  outline: none;
+}
+
+.coverScreen button:focus-visible,
+.coverScreen input:focus-visible,
+.coverScreen select:focus-visible {
+  outline: 3px solid oklch(80% 0.13 82);
+  outline-offset: 2px;
 }
 
 .coverScreen .coverPrimary {
@@ -230,6 +251,184 @@ input {
 .coverFooter select {
   width: auto;
   min-width: 8rem;
+}
+
+@media (max-width: 1100px) {
+  .coverScreen {
+    --cover-edge: clamp(14px, 3vw, 28px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .coverShade {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    aspect-ratio: 1672 / 647;
+    max-height: 47svh;
+    background:
+      linear-gradient(0deg, oklch(15% 0.012 40) 0%, rgba(10, 11, 12, 0) 28%),
+      url("/resources/cover.png") center / contain no-repeat;
+    box-shadow: none;
+  }
+
+  .coverContent {
+    align-content: start;
+    width: 100%;
+    max-width: none;
+    min-height: 0;
+    padding:
+      var(--cover-edge)
+      max(var(--cover-edge), env(safe-area-inset-right))
+      max(var(--cover-edge), env(safe-area-inset-bottom))
+      max(var(--cover-edge), env(safe-area-inset-left));
+    overflow-y: auto;
+    background: oklch(15% 0.012 40);
+    text-shadow: 0 2px 16px rgba(0, 0, 0, 0.56);
+  }
+
+  .coverContent h1 {
+    max-width: none;
+    font-size: clamp(2.25rem, 7vw, 4.25rem);
+    line-height: 0.94;
+  }
+
+  .coverActions,
+  .coverRoom,
+  .coverDifficulty {
+    width: 100%;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1100px) and (min-height: 601px) {
+  .coverContent {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    column-gap: 12px;
+  }
+
+  .coverKicker,
+  .coverContent h1,
+  .coverContent > p {
+    grid-column: 1 / -1;
+  }
+
+  .coverActions {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .coverDifficulty,
+  .coverRoom {
+    align-self: end;
+  }
+
+  .coverFooter {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1100px) and (min-height: 601px) and (orientation: landscape) {
+  .coverShade {
+    max-height: 40svh;
+  }
+}
+
+@media (max-width: 599px) and (orientation: portrait) {
+  .coverContent {
+    gap: 10px;
+  }
+
+  .coverContent h1 {
+    font-size: clamp(1.85rem, 8.5vw, 2.7rem);
+  }
+
+  .coverContent p {
+    font-size: 1rem;
+  }
+
+  .coverActions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .coverActions .coverPrimary {
+    grid-column: 1 / -1;
+  }
+
+  .coverScreen button {
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 1100px) and (max-height: 600px) and (orientation: landscape) {
+  .coverScreen {
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(300px, 40vw);
+  }
+
+  .coverShade {
+    width: auto;
+    height: 100%;
+    max-height: none;
+    aspect-ratio: auto;
+    background:
+      linear-gradient(90deg, rgba(10, 11, 12, 0) 72%, oklch(15% 0.012 40) 100%),
+      url("/resources/cover.png") center / contain no-repeat;
+  }
+
+  .coverContent {
+    padding:
+      max(12px, env(safe-area-inset-top))
+      max(12px, env(safe-area-inset-right))
+      max(12px, env(safe-area-inset-bottom))
+      12px;
+    gap: 8px;
+  }
+
+  .coverKicker {
+    padding: 4px 8px;
+    font-size: 0.68rem;
+  }
+
+  .coverContent h1 {
+    font-size: clamp(1.75rem, 5.5vw, 2.5rem);
+  }
+
+  .coverContent p {
+    font-size: 0.9rem;
+  }
+
+  .coverActions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 7px;
+    margin-top: 0;
+  }
+
+  .coverActions .coverPrimary {
+    grid-column: 1 / -1;
+  }
+
+  .coverRoom {
+    gap: 7px;
+  }
+
+  .coverScreen button,
+  .coverScreen input,
+  .coverScreen select {
+    min-height: 44px;
+    padding: 0.48rem 0.6rem;
+  }
+
+  .coverScreen button {
+    text-align: center;
+    font-size: 0.82rem;
+  }
+
+  .coverFooter {
+    margin-top: 0;
+  }
 }
 
 .topbar {
@@ -1173,33 +1372,6 @@ body[data-viewer="sauron"] .piece.sauron {
 
   .boardRow {
     min-width: 560px;
-  }
-}
-
-@media (max-width: 700px) {
-  .coverScreen {
-    align-items: end;
-    padding: 20px;
-    overflow: auto;
-    background:
-      linear-gradient(0deg, rgba(8, 9, 10, 0.94) 0%, rgba(10, 10, 11, 0.84) 38%, rgba(11, 11, 12, 0.18) 72%),
-      url("/resources/cover.png") 58% center / cover no-repeat;
-  }
-
-  .coverContent {
-    width: 100%;
-    gap: 12px;
-  }
-
-  .coverContent h1 {
-    max-width: 10ch;
-    font-size: 3rem;
-  }
-
-  .coverActions,
-  .coverRoom,
-  .coverDifficulty {
-    width: 100%;
   }
 }
 
