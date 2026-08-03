@@ -174,7 +174,8 @@ async function serveStatic(req, res, url) {
       ".js": "text/javascript; charset=utf-8",
       ".mjs": "text/javascript; charset=utf-8",
       ".json": "application/json; charset=utf-8",
-      ".png": "image/png"
+      ".png": "image/png",
+      ".webp": "image/webp"
     }[extname(fullPath)] || "application/octet-stream";
     res.writeHead(200, { "content-type": type, "cache-control": "no-store" });
     res.end(data);
@@ -186,6 +187,9 @@ async function serveStatic(req, res, url) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
   try {
+    if (req.method === "GET" && url.pathname === "/healthz") {
+      return json(res, 200, { status: "ok" });
+    }
     if (url.pathname.startsWith("/api/")) {
       const handled = await handleApi(req, res, url);
       if (handled !== false) return;
@@ -197,6 +201,7 @@ const server = createServer(async (req, res) => {
 });
 
 const port = Number(process.env.PORT || 5173);
-server.listen(port, () => {
-  console.log(`LOTR Confrontation running at http://localhost:${port}`);
+const host = process.env.HOST || "0.0.0.0";
+server.listen(port, host, () => {
+  console.log(`LOTR Confrontation running at http://${host}:${port}`);
 });

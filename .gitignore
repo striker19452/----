@@ -2,3 +2,5 @@ ngrok信息.txt
 
 temp/
 .claude/
+*.pdf
+*.zip

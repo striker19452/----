@@ -798,7 +798,7 @@ function renderCharacterInfo(view) {
   const portraitScale = portrait ? portraitWidth / portrait.width : 1;
   const spriteWidth = portraits.image ? portraits.image.columns * portraitWidth : portraitWidth;
   const portraitStyle = portrait
-    ? ` style="background-image: url('/resources/characters.png'); --avatar-x: -${Math.round(portrait.x * portraitScale)}px; --avatar-y: -${Math.round(portrait.y * portraitScale)}px; --sprite-width: ${spriteWidth}px;"`
+    ? ` style="background-image: url('/resources/characters.webp'); --avatar-x: -${Math.round(portrait.x * portraitScale)}px; --avatar-y: -${Math.round(portrait.y * portraitScale)}px; --sprite-width: ${spriteWidth}px;"`
     : "";
   const strength = piece.strength === null ? "?" : piece.strength;
   el.characterInfo.innerHTML = `
@@ -1340,7 +1340,7 @@ function renderCardInfo(view) {
   const artScale = art ? artWidth / art.w : 1;
   const spriteWidth = cardArt.image ? cardArt.image.columns * artWidth : artWidth;
   const artStyle = art
-    ? ` style="background-image: url('/resources/combat_cards.png'); --card-x: -${Math.round(art.x * artScale)}px; --card-y: -${Math.round(art.y * artScale)}px; --card-sprite-width: ${spriteWidth}px;"`
+    ? ` style="background-image: url('/resources/combat_cards.webp'); --card-x: -${Math.round(art.x * artScale)}px; --card-y: -${Math.round(art.y * artScale)}px; --card-sprite-width: ${spriteWidth}px;"`
     : "";
   const label = card.kind === "number" ? t("strength", { value: card.value }) : t("text");
   el.cardInfo.innerHTML = `
