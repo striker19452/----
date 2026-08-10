@@ -857,6 +857,27 @@ function forceBattleGame() {
 }
 
 {
+  const originalRandom = Math.random;
+  Math.random = () => 0;
+  try {
+    const game = createGame({ skipSetup: true });
+    for (const piece of game.pieces) piece.location = null;
+    const frodo = game.pieces.find((piece) => piece.id === "frodo");
+    const witchking = game.pieces.find((piece) => piece.id === "witchking");
+    frodo.location = "fangorn";
+    witchking.location = "gondor";
+    game.turn = SIDES.SAURON;
+    assert.equal(applyAction(game, SIDES.SAURON, { type: "move", pieceId: "witchking", to: "fangorn" }).ok, true);
+    assert.equal(game.battle.phase, "retreat");
+    assert.ok(game.battle.retreatOptions.includes("mirkwood"));
+    assert.ok(game.battle.retreatOptions.includes("rohan"));
+    assert.equal(game.battle.retreatOptions.includes("gondor"), false);
+  } finally {
+    Math.random = originalRandom;
+  }
+}
+
+{
   const game = createGame({ skipSetup: true });
   for (const piece of game.pieces) piece.location = null;
   const frodo = game.pieces.find((piece) => piece.id === "frodo");

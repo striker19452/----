@@ -1360,12 +1360,6 @@ function canRetreatAtBattleStart(game, fPiece, sPiece) {
   const battle = game.battle;
   if (fPiece.id === "frodo" && battle.attacker !== "frodo") {
     const options = cardRetreatDestinations(game, fPiece, "sideways");
-    if (sPiece.id === "witchking" && battle.attacker === "witchking" && battle.attackerFrom && !isNormalDestination(sPiece, fPiece.location)) {
-      const from = battle.attackerFrom;
-      if (!piecesAt(game, from, SIDES.SAURON).length && piecesAt(game, from, SIDES.FELLOWSHIP).length < REGIONS[from].capacity) {
-        options.push(from);
-      }
-    }
     battle.specialRetreatOptions = [...new Set(options)];
     return battle.specialRetreatOptions.length > 0;
   }
