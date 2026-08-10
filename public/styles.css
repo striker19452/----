@@ -245,12 +245,32 @@ input {
 }
 
 .coverFooter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-top: 6px;
 }
 
 .coverFooter select {
   width: auto;
   min-width: 8rem;
+}
+
+.versionTag {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  border: 1px solid oklch(72% 0.025 78 / 0.34);
+  border-radius: 999px;
+  padding: 4px 7px;
+  background: oklch(22% 0.012 48 / 0.34);
+  color: oklch(82% 0.035 78);
+  font-size: 0.68rem;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 @media (max-width: 1100px) {
@@ -454,6 +474,19 @@ h1 {
 h2 {
   margin: 10px 0 6px;
   font-size: 0.88rem;
+}
+
+.appTitleLine {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.topbar .versionTag {
+  border-color: oklch(76% 0.018 72);
+  background: oklch(96% 0.01 76);
+  color: var(--muted);
 }
 
 #statusText {
