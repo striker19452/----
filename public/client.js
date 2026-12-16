@@ -1,4 +1,5 @@
-import { createGame, getPrivateView, applyAction, legalActions, SIDES } from "./game.mjs";
+import { createGame, getPrivateView, applyAction, legalActions, SIDES, SPECIAL_CARDS } from "./game.mjs";
+import { paintAtlas } from "./atlas.mjs";
 import {
   LANGUAGES,
   getLanguage,
@@ -16,6 +17,8 @@ import {
 } from "./i18n.mjs";
 
 const DIFFICULTIES = ["easy", "normal", "hard", "expert"];
+const ROOM_CODE = /^[A-Z0-9]{5}$/;
+const inviteCode = (new URLSearchParams(location.search).get("room") || "").trim().toUpperCase();
 const difficultyStorage = globalThis.localStorage || {
   getItem: () => null,
   setItem: () => {}
@@ -29,20 +32,31 @@ const state = {
   viewSide: null,
   pendingViewSide: null,
   selectedPiece: null,
+  pendingOnlineSetup: null,
+  pendingDuelCard: null,
   infoPieceId: null,
   infoCard: null,
+  ledgerCardId: null,
   online: null,
+  pendingRoomEntry: null,
+  roomEntryMessage: "",
+  pendingRoomSeat: null,
+  roomSeatConflict: null,
+  roomSeatMessage: "",
+  roomCopyMessage: "",
+  roomSyncMessage: "",
   computer: null,
   aiTimer: null,
   aiWorker: null,
   aiThinking: false,
   aiRequestId: 0,
-  polling: false,
+  roomPoll: null,
   dismissedResultGameId: null,
   seenMoveActionId: null,
   moveAnimationTimer: null,
   animatingMove: false,
   playback: {
+    gameId: null,
     seenBatchId: 0,
     events: [],
     index: -1,
@@ -52,6 +66,7 @@ const state = {
 };
 
 const el = {
+  app: document.querySelector(".app"),
   coverScreen: document.querySelector("#coverScreen"),
   coverKicker: document.querySelector("#coverKicker"),
   coverTitle: document.querySelector("#coverTitle"),
@@ -65,12 +80,87 @@ const el = {
   coverCreateRoom: document.querySelector("#coverCreateRoom"),
   coverJoinRoom: document.querySelector("#coverJoinRoom"),
   coverRoomInput: document.querySelector("#coverRoomInput"),
+  coverInvite: document.querySelector("#coverInvite"),
+  coverRoomFeedback: document.querySelector("#coverRoomFeedback"),
+  roomFeedback: document.querySelector("#roomFeedback"),
+  roomLobby: document.querySelector("#roomLobby"),
+  roomLobbyTitle: document.querySelector("#roomLobbyTitle"),
+  roomLobbyDetail: document.querySelector("#roomLobbyDetail"),
+  roomSeats: document.querySelectorAll(".roomSeat"),
+  roomSeatFeedback: document.querySelector("#roomSeatFeedback"),
+  roomInvite: document.querySelector("#roomInvite"),
+  roomCodeLabel: document.querySelector("#roomCodeLabel"),
+  roomCode: document.querySelector("#roomCode"),
+  copyRoomInvite: document.querySelector("#copyRoomInvite"),
+  roomCopyFeedback: document.querySelector("#roomCopyFeedback"),
+  roomBriefing: document.querySelector("#roomBriefing"),
+  roomBriefingTitle: document.querySelector("#roomBriefingTitle"),
+  roomBriefingCards: document.querySelector("#roomBriefingCards"),
   status: document.querySelector("#statusText"),
   languageSelect: document.querySelector("#languageSelect"),
   difficultySelect: document.querySelector("#difficultySelect"),
   board: document.querySelector("#board"),
+  marchObjectives: document.querySelector("#marchObjectives"),
+  mapMountain: document.querySelector("#mapMountain"),
+  mapDestination: document.querySelector("#mapDestination"),
+  mapMarch: document.querySelector("#mapMarch"),
+  mapEncounter: document.querySelector("#mapEncounter"),
+  mapPassage: document.querySelector("#mapPassage"),
+  mapInspect: document.querySelector("#mapInspect"),
+  duelStage: document.querySelector("#duelStage"),
+  duelTitle: document.querySelector("#duelTitle"),
+  duelCaption: document.querySelector("#duelCaption"),
+  duelLineup: document.querySelector("#duelLineup"),
+  deploymentStage: document.querySelector("#deploymentStage"),
+  deploymentTitle: document.querySelector("#deploymentTitle"),
+  deploymentPrivacy: document.querySelector("#deploymentPrivacy"),
+  deploymentRoster: document.querySelector("#deploymentRoster"),
+  deploymentOrder: document.querySelector("#deploymentOrder"),
+  deploymentNext: document.querySelector("#deploymentNext"),
+  deploymentRemove: document.querySelector("#deploymentRemove"),
+  deploymentPieceCount: document.querySelector("#deploymentPieceCount"),
+  deploymentPieceMeter: document.querySelector("#deploymentPieceMeter"),
+  deploymentCardCount: document.querySelector("#deploymentCardCount"),
+  deploymentCardMeter: document.querySelector("#deploymentCardMeter"),
+  deploymentOrders: document.querySelector("#deploymentOrders"),
+  deploymentOrdersTitle: document.querySelector("#deploymentOrdersTitle"),
+  deploymentCards: document.querySelector("#deploymentCards"),
+  deploymentCardHint: document.querySelector("#deploymentCardHint"),
+  deploymentOpponentState: document.querySelector("#deploymentOpponentState"),
+  deploymentOpponentCards: document.querySelector("#deploymentOpponentCards"),
+  deploymentReadyHint: document.querySelector("#deploymentReadyHint"),
+  deploymentBackToRoster: document.querySelector("#deploymentBackToRoster"),
+  setupRandom: document.querySelector("#setupRandom"),
+  setupClear: document.querySelector("#setupClear"),
+  setupReady: document.querySelector("#setupReady"),
+  setupEdit: document.querySelector("#setupEdit"),
+  combatSection: document.querySelector("#combatSection"),
+  combatReserve: document.querySelector("#combatReserve"),
+  handTitle: document.querySelector("#handTitle"),
+  atlasArt: document.querySelector("#atlasArt"),
+  atlasIllustration: document.querySelector("#atlasIllustration"),
+  tableNav: document.querySelector(".tableNav"),
+  table: document.querySelector(".table"),
+  tacticsTab: document.querySelector("#tacticsTab"),
+  tactics: document.querySelector("#tactics"),
+  ledgerTitle: document.querySelector("#ledgerTitle"),
+  ledgerReport: document.querySelector("#ledgerReport"),
+  ledgerOverview: document.querySelector("#ledgerOverview"),
+  ledgerDispatch: document.querySelector("#ledgerDispatch"),
+  ledgerLosses: document.querySelector("#ledgerLosses"),
+  ledgerDiscards: document.querySelector("#ledgerDiscards"),
+  ledgerLog: document.querySelector("#ledgerLog"),
+  defeatedTotal: document.querySelector("#defeatedTotal"),
+  discardsTotal: document.querySelector("#discardsTotal"),
+  discardInfo: document.querySelector("#discardInfo"),
+  discardHint: document.querySelector("#discardHint"),
+  locateCharacter: document.querySelector("#locateCharacter"),
+  characterTitle: document.querySelector("#characterTitle"),
+  matchMenu: document.querySelector(".matchMenu"),
   hand: document.querySelector("#hand"),
   battle: document.querySelector("#battle"),
+  battleTitle: document.querySelector("#battleTitle"),
+  duelOrders: document.querySelector("#duelOrders"),
   characterInfo: document.querySelector("#characterInfo"),
   cardInfo: document.querySelector("#cardInfo"),
   defeatedPieces: document.querySelector("#defeatedPieces"),
@@ -95,6 +185,21 @@ const el = {
   resultOverlay: document.querySelector("#resultOverlay"),
   resultTitle: document.querySelector("#resultTitle"),
   resultText: document.querySelector("#resultText"),
+  resultWinner: document.querySelector("#resultWinner"),
+  resultVerdict: document.querySelector("#resultVerdict"),
+  resultMapSummary: document.querySelector("#resultMapSummary"),
+  resultSiteRow: document.querySelector("#resultSiteRow"),
+  resultSiteLabel: document.querySelector("#resultSiteLabel"),
+  resultSite: document.querySelector("#resultSite"),
+  resultMarchRow: document.querySelector("#resultMarchRow"),
+  resultMarchLabel: document.querySelector("#resultMarchLabel"),
+  resultMarch: document.querySelector("#resultMarch"),
+  resultMusterTitle: document.querySelector("#resultMusterTitle"),
+  resultMusterRows: document.querySelector("#resultMusterRows"),
+  resultBoardBar: document.querySelector("#resultBoardBar"),
+  resultBoardTitle: document.querySelector("#resultBoardTitle"),
+  resultBoardDetail: document.querySelector("#resultBoardDetail"),
+  reviewResult: document.querySelector("#reviewResult"),
   restartGame: document.querySelector("#restartGame"),
   closeResult: document.querySelector("#closeResult")
 };
@@ -109,6 +214,17 @@ const cardArt = {
   image: null,
   byKey: new Map()
 };
+
+let displayedRoutes = [];
+const boardFrame = el.board.parentElement;
+el.atlasIllustration.addEventListener("load", () => {
+  paintAtlas(el.atlasArt, boardFrame.clientWidth, boardFrame.clientHeight, el.atlasIllustration);
+});
+new ResizeObserver(([entry]) => {
+  paintAtlas(el.atlasArt, entry.contentRect.width, entry.contentRect.height, el.atlasIllustration);
+  const overlay = el.board.querySelector(".routeOverlay");
+  if (overlay) drawSpecialRoutes(displayedRoutes, overlay);
+}).observe(boardFrame);
 
 fetch("/resources/cha_split.json")
   .then((response) => response.ok ? response.json() : null)
@@ -178,7 +294,11 @@ function safePassView(view) {
   return {
     ...view,
     viewer: null,
-    pieces: view.pieces.map((piece) => piece.alive ? { ...piece, name: "Hidden", strength: null, text: null } : piece),
+    pieces: view.pieces.map((piece) => piece.alive ? {
+      ...piece, name: "Hidden", strength: null, text: null,
+      location: view.status === "setup" ? null : piece.location
+    } : piece),
+    setup: null,
     hand: [],
     specials: { fellowship: { available: [], used: [], selected: [] }, sauron: { available: [], used: [], selected: [] } },
     specialTargets: {},
@@ -195,30 +315,56 @@ function enemyOf(side) {
 
 function render() {
   const view = safePassView(currentView());
+  const wasLobby = !el.roomLobby.hidden;
+  const lobby = view.status === "lobby" || (view.status === "setup" && awaitingOpponentSeat(view));
+  const leavingDeployment = !wasLobby && !el.deploymentStage.hidden && view.status === "playing";
+  const result = view.status === "game_over" ? resultDetails(view) : null;
+  if (state.playback.gameId !== view.id) {
+    clearEventPlayback();
+    clearMoveAnimation();
+    state.playback.gameId = view.id;
+    state.playback.seenBatchId = 0;
+    state.seenMoveActionId = null;
+    state.infoPieceId = state.infoCard = state.ledgerCardId = null;
+    for (const details of [el.ledgerLosses, el.ledgerDiscards, el.ledgerLog]) details.open = false;
+  }
   renderStaticText();
   renderCover();
   document.body.dataset.viewer = view.viewer || "hidden";
   document.body.dataset.turn = view.turn;
+  el.roomLobby.hidden = !lobby;
+  el.table.hidden = el.tableNav.hidden = lobby;
+  if (lobby) {
+    el.turnBanner.hidden = true;
+    el.resultOverlay.close();
+    renderDuelOrders(view, null);
+    el.hand.replaceChildren();
+    el.cardInfo.replaceChildren();
+    renderFieldLedger(view);
+    renderLobby(!wasLobby);
+    return;
+  }
   const modeText = modeLabel();
-  const turnText = statusText(view);
+  const turnText = statusText(view, result);
   const viewerText = onlineViewerText(view);
   el.status.textContent = `${viewerText} - ${modeText} - ${turnText}`;
   scheduleEventPlayback(view);
-  renderTurnBanner(view);
-  if (view.status === "lobby") {
-    renderLobby();
-    return;
-  }
-  renderBoard(view);
+  const march = marchState(view);
+  renderTurnBanner(view, result, march);
+  renderDeployment(view);
+  const duelRegion = renderDuelStage(view);
+  const cardChoice = duelCardChoice(view);
+  const settledResult = playbackActive() ? null : result;
+  renderResultBoard(view, settledResult);
+  renderMarchObjectives(view, march);
+  renderBoard(view, duelRegion, settledResult?.site, march);
   renderSpecials(view);
-  renderHand(view);
-  renderBattle(view);
-  renderCharacterInfo(view);
-  renderCardInfo(view);
-  renderDefeatedPieces(view);
-  renderDiscards(view);
-  renderLog(view);
-  renderResultOverlay(view);
+  renderDuelOrders(view, cardChoice);
+  renderFieldLedger(view);
+  renderResultOverlay(view, settledResult);
+  if ((wasLobby || leavingDeployment) && !el.app.inert && !state.coverVisible && !el.matchMenu.open) {
+    focusTableElement(wasLobby && view.status === "setup" ? el.deploymentTitle : document.querySelector("#mapTitle"));
+  }
   scheduleComputerTurn();
 }
 
@@ -268,6 +414,7 @@ function playbackActive() {
 function clearEventPlayback() {
   if (state.playback.timer) clearTimeout(state.playback.timer);
   state.playback = {
+    gameId: state.playback.gameId,
     seenBatchId: state.playback.seenBatchId,
     events: [],
     index: -1,
@@ -277,6 +424,7 @@ function clearEventPlayback() {
 }
 
 function renderStaticText() {
+  document.documentElement.lang = getLanguage() === "zh" ? "zh-CN" : "en";
   el.coverKicker.textContent = t("coverKicker");
   el.coverTitle.textContent = t("coverTitle");
   el.coverSubtitle.textContent = t("coverSubtitle");
@@ -285,23 +433,28 @@ function renderStaticText() {
   el.coverComputerFellowship.textContent = t("computerFellowship");
   el.coverComputerSauron.textContent = t("computerSauron");
   el.coverCreateRoom.textContent = t("createRoom");
-  el.coverRoomInput.placeholder = t("roomPlaceholder");
-  el.coverJoinRoom.textContent = t("join");
   el.newLocal.textContent = t("newLocal");
   el.computerFellowship.textContent = t("computerFellowship");
   el.computerSauron.textContent = t("computerSauron");
   el.createRoom.textContent = t("createRoom");
-  el.roomInput.placeholder = t("roomPlaceholder");
   el.joinRoom.textContent = t("join");
+  for (const input of [el.coverRoomInput, el.roomInput]) {
+    input.placeholder = t("roomPlaceholder");
+    input.setAttribute("aria-label", t("roomPlaceholder"));
+  }
+  for (const id of ["matchSettings", "mapTitle", "mapMountain", "mapDestination", "mapMarch", "mapEncounter", "mapPassage", "mapTab", "tacticsTab", "referenceTab"]) {
+    document.getElementById(id).textContent = t(id);
+  }
+  el.tableNav.setAttribute("aria-label", t("tableSections"));
   document.querySelector("#specialsTitle").textContent = t("specialCards");
-  document.querySelector("#characterTitle").textContent = t("character");
+  setText(el.ledgerTitle, t("ledgerTitle"));
+  setText(el.characterTitle, t("character"));
+  setText(el.locateCharacter, t("ledgerLocate"));
+  setText(el.discardHint, t("ledgerDiscardRule"));
   document.querySelector("#cardInfoTitle").textContent = t("cardInfo");
   document.querySelector("#defeatedTitle").textContent = t("defeated");
-  document.querySelector("#handTitle").textContent = t("combatCards");
-  document.querySelector("#battleTitle").textContent = t("battle");
   document.querySelector("#discardsTitle").textContent = t("discards");
-  document.querySelector("#logTitle").textContent = t("log");
-  el.closeResult.textContent = t("viewBoard");
+  document.querySelector("#logTitle").textContent = t("ledgerLog");
   renderDifficultyOptions();
   renderQuickReference();
 }
@@ -330,6 +483,27 @@ function renderCover() {
   el.coverScreen.classList.toggle("hidden", !state.coverVisible);
   document.body.classList.toggle("coverActive", state.coverVisible);
   if (document.activeElement !== el.coverRoomInput) el.coverRoomInput.value = el.roomInput.value;
+  renderRoomEntry();
+}
+
+function renderRoomEntry() {
+  const invited = ROOM_CODE.test(inviteCode) && el.roomInput.value.trim().toUpperCase() === inviteCode;
+  el.coverInvite.hidden = !invited;
+  setText(el.coverInvite, invited ? t("roomInviteText", { code: inviteCode }) : "");
+  el.coverJoinRoom.textContent = t(invited ? "roomJoinInvite" : "join");
+  for (const button of [el.coverJoinRoom, el.joinRoom, el.coverCreateRoom, el.createRoom]) {
+    button.setAttribute("aria-disabled", String(Boolean(state.pendingRoomEntry)));
+  }
+  for (const input of [el.coverRoomInput, el.roomInput]) {
+    input.setAttribute("aria-invalid", String(state.roomEntryMessage === "roomInvalidCode"));
+  }
+  const message = state.roomEntryMessage;
+  setText(el.coverRoomFeedback, message ? t(message) : "");
+  setText(el.roomFeedback, message ? t(message) : "");
+}
+
+function setText(element, value) {
+  if (element.textContent !== value) element.textContent = value;
 }
 
 function renderQuickReference() {
@@ -378,18 +552,26 @@ function quickReferenceData() {
   };
 }
 
-function renderTurnBanner(view) {
-  if (state.playback.activeEvent) {
-    el.turnBanner.className = `turnBanner active event ${state.playback.activeEvent.piece?.side || state.playback.activeEvent.attacker?.side || ""}`;
-    el.turnBanner.innerHTML = `<strong>${t("eventPlaybackTitle")}</strong><span>${eventMessage(state.playback.activeEvent, view)}</span>`;
+function renderTurnBanner(view, result, march) {
+  if (view.viewer && playbackActive()) {
+    const event = state.playback.activeEvent;
+    el.turnBanner.className = `turnBanner active event ${event?.piece?.side || event?.attacker?.side || ""}`;
+    el.turnBanner.innerHTML = `<strong>${t("eventPlaybackTitle")}</strong><span>${event ? eventMessage(event, view) : t("encounterReplay")}</span>`;
     return;
   }
-  const info = turnBannerState(view);
+  const info = turnBannerState(view, result, march);
   el.turnBanner.className = `turnBanner ${info.kind} ${info.side || ""}`;
-  el.turnBanner.innerHTML = `<strong>${info.title}</strong><span>${info.detail}</span>`;
+  el.turnBanner.classList.toggle("marchTurn", Boolean(march));
+  if (el.turnBanner.firstElementChild?.textContent === info.title &&
+      el.turnBanner.lastElementChild?.textContent === info.detail) return;
+  const title = document.createElement("strong");
+  title.textContent = info.title;
+  const detail = document.createElement("span");
+  detail.textContent = info.detail;
+  el.turnBanner.replaceChildren(title, detail);
 }
 
-function turnBannerState(view) {
+function turnBannerState(view, result, march) {
   if (state.mode === "local" && !state.viewSide && state.pendingViewSide) {
     return {
       kind: "pass",
@@ -398,13 +580,12 @@ function turnBannerState(view) {
       detail: t("passText", { side: sideLabel(state.pendingViewSide) })
     };
   }
-  if (view.status === "lobby") return { kind: "neutral", title: t("chooseSide"), detail: t("chooseSideBattle") };
   if (view.status === "setup") {
     if (!view.viewer) return { kind: "pass", title: t("waitingOpponent"), detail: t("hiddenCharacter") };
     if (view.setup?.own.ready) return { kind: "waiting", side: enemyOf(view.viewer), title: `${sideLabel(view.viewer)} ${t("readyState")}`, detail: t("waitingSetup", { side: sideLabel(enemyOf(view.viewer)) }) };
     return { kind: "active", side: view.viewer, title: `${sideLabel(view.viewer)} ${t("setup")}`, detail: t("setupDetail") };
   }
-  if (view.status === "game_over") return { kind: "neutral", side: view.winner, title: `${sideLabel(view.winner)} ${t("victory")}`, detail: view.reason };
+  if (result) return { kind: "neutral", side: view.winner, title: result.winner, detail: result.reason };
   if (view.battle?.phase === "cards") return battleCardsBannerState(view);
   const actor = view.battle ? battleActor(view) : view.turn;
   if (!actor) return { kind: "neutral", title: t("waitingOpponent"), detail: "" };
@@ -413,8 +594,53 @@ function turnBannerState(view) {
     kind: canAct ? "active" : "waiting",
     side: actor,
     title: canAct ? t("yourTurnAction", { side: sideLabel(actor) }) : t("waitingAction", { side: sideLabel(actor) }),
-    detail: view.battle ? battleActionDetail(view) : (canAct ? t("moveDetail") : t("noActionDetail"))
+    detail: view.battle ? battleActionDetail(view) : (canAct ? marchInstruction(view, march) : t("noActionDetail"))
   };
+}
+
+function marchState(view) {
+  if (view.status !== "playing" || view.battle || !view.viewer || playbackActive()) return null;
+  const piece = view.pieces.find(item =>
+    item.alive && item.id === state.selectedPiece && item.side === view.viewer && view.legalMoves[item.id]?.length
+  );
+  const destinations = new Map();
+  for (const to of piece ? view.legalMoves[piece.id] : []) {
+    const attack = view.pieces.some(item => item.alive && item.location === to && item.side !== piece.side);
+    const route = piece.side === SIDES.FELLOWSHIP
+      ? view.specialRoutes?.find(item => item.from === piece.location && item.to === to)
+      : null;
+    destinations.set(to, { attack, route });
+  }
+  return { piece, destinations };
+}
+
+function marchInstruction(view, march) {
+  if (march?.piece) {
+    return t("marchChoose", { piece: pieceName(march.piece), region: regionName(view.regions[march.piece.location]) });
+  }
+  const inspected = view.pieces.find(piece => piece.id === state.infoPieceId && piece.alive && piece.side === view.viewer);
+  if (inspected && !view.legalMoves[inspected.id]?.length) return t("marchBlocked", { piece: pieceName(inspected) });
+  return t("moveDetail");
+}
+
+function renderMarchObjectives(view, march) {
+  el.marchObjectives.hidden = !march;
+  const destinations = march ? [...march.destinations.values()] : [];
+  el.mapMarch.hidden = !destinations.some(item => !item.attack && !item.route);
+  el.mapEncounter.hidden = !destinations.some(item => item.attack);
+  el.mapPassage.hidden = !destinations.some(item => item.route);
+  el.mapMountain.hidden = destinations.length > 0;
+  if (!march) return;
+  el.mapDestination.hidden = true;
+  const arrived = view.pieces.filter(piece => piece.alive && piece.side === SIDES.SAURON && piece.location === "shire").length;
+  for (const button of el.marchObjectives.children) {
+    const { objective, side } = button.dataset;
+    const region = regionName(view.regions[objective]);
+    const goal = objective === "shire" ? t("marchGoalShire", { count: arrived }) : t("marchGoalMordor");
+    button.querySelector(".objectiveName").textContent = region;
+    button.querySelector(".objectiveDetail").textContent = goal;
+    button.setAttribute("aria-label", t("marchLocate", { side: sideLabel(side), region, goal }));
+  }
 }
 
 function battleCardsBannerState(view) {
@@ -434,11 +660,13 @@ function battleCardsBannerState(view) {
     };
   }
   if (!battle.cards[viewer]) {
+    const opponentCard = battle.cards[opponent];
     return {
       kind: "active",
       side: viewer,
       title: t("chooseCardTitle", { side: sideLabel(viewer) }),
-      detail: battle.cards[opponent] ? t("chooseCardAfterOpponent") : t("chooseCardBoth")
+      detail: opponentCard ? t(opponentCard.name === "Chosen" ? "chooseCardAfterSeal" : "chooseCardAfterOpponent")
+        : t("chooseCardBoth")
     };
   }
   if (!battle.cards[opponent]) {
@@ -474,6 +702,7 @@ function battleActor(view) {
 function battleActionDetail(view) {
   const phase = view.battle?.phase;
   if (phase === "cards") return t("cardsDetail");
+  if (phase === "targetChoice" && battleActor(view) === view.viewer) return t("chooseBattleTarget");
   if (phase === "magic") return t("magicDetail");
   if (phase === "retreat" || phase === "cardRetreat") return t("retreatDetail");
   if (phase === "samReplace" || phase === "samBoost") return t("samDetail");
@@ -482,15 +711,16 @@ function battleActionDetail(view) {
   return "";
 }
 
-function statusText(view) {
-  if (view.status === "lobby") return t("chooseSide");
+function statusText(view, result) {
+  if (state.mode === "online" && state.roomSyncMessage) return t(state.roomSyncMessage);
   if (view.status === "setup") {
     if (state.mode === "online" && view.setup?.own.ready) return t("waitingSetup", { side: sideLabel(enemyOf(view.viewer)) });
     if (state.mode === "computer" && state.aiThinking) return t("computerThinking");
     if (state.mode === "computer" && computerCanAct()) return t("computerThinking");
     return t("setup");
   }
-  if (view.status === "game_over") return `${sideLabel(view.winner)} ${t("victory")}: ${view.reason}`;
+  if (result) return result.winner;
+  if (view.battle || state.playback.activeEvent?.type === "cardReveal") return t("battle");
   if (state.mode === "online" && view.turn !== view.viewer) return t("waitingMove", { side: sideLabel(view.turn) });
   if (state.mode === "computer" && state.aiThinking) return t("computerThinking");
   if (state.mode === "computer" && computerCanAct()) return t("computerThinking");
@@ -506,7 +736,8 @@ function onlineViewerText(view) {
   return `${side} - ${f} - ${s}`;
 }
 
-function renderBoard(view) {
+function renderBoard(view, duelRegion, resultSite, march) {
+  const focused = el.board.contains(document.activeElement) ? document.activeElement : null;
   el.board.innerHTML = "";
   el.board.classList.toggle("fellowshipTurn", view.turn === SIDES.FELLOWSHIP && view.status === "playing");
   el.board.classList.toggle("sauronTurn", view.turn === SIDES.SAURON && view.status === "playing");
@@ -519,71 +750,163 @@ function renderBoard(view) {
   for (const row of rows) {
     const rowEl = document.createElement("div");
     rowEl.className = "boardRow";
-    for (const region of row.sort((a, b) => a.col - b.col)) rowEl.append(regionBox(view, region));
+    for (const region of row.sort((a, b) => a.col - b.col)) rowEl.append(regionBox(view, region, duelRegion, region.id === resultSite, march));
     el.board.append(rowEl);
   }
-  renderSpecialRoutes(view);
+  if (focused) restoreBoardFocus(focused);
+  renderSpecialRoutes(view, march);
   scheduleMoveAnimation(view);
 }
 
-function renderLobby() {
-  el.board.innerHTML = "";
-  const box = document.createElement("section");
-  box.className = "lobbyBox";
-  box.innerHTML = `<h2>${t("chooseSideTitle")}</h2><p>${state.mode === "online" ? `${t("room")} ${state.online.code}` : t("computerMode")}</p>`;
-  for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
-    const button = document.createElement("button");
-    if (state.mode === "online") {
-      button.textContent = state.online.players?.[side] ? t("occupiedSide", { side: sideLabel(side) }) : t("chooseSideButton", { side: sideLabel(side) });
-      button.disabled = Boolean(state.online.players?.[side]);
-      button.addEventListener("click", () => chooseOnlineSide(side));
-    } else {
-      button.textContent = t("chooseHumanSideButton", { side: sideLabel(side) });
-      button.addEventListener("click", () => chooseComputerSide(side));
-    }
-    box.append(button);
+function restoreBoardFocus(previous) {
+  const { piece, region, marchTarget, setupTarget } = previous.dataset;
+  const selector = piece ? `[data-piece="${CSS.escape(piece)}"]` :
+    marchTarget ? `[data-march-target="${CSS.escape(marchTarget)}"]` :
+    setupTarget ? `[data-setup-target="${CSS.escape(setupTarget)}"]` :
+    region ? `[data-region="${CSS.escape(region)}"][tabindex="-1"]` : null;
+  if (selector) el.board.querySelector(selector)?.focus({ preventScroll: true });
+}
+
+function renderLobby(entering) {
+  const room = state.mode === "online" ? state.online : null;
+  const ownSide = room?.side;
+  const focusedSeat = [...el.roomSeats].find(button => button === document.activeElement);
+  const waiting = Boolean(ownSide);
+  const unavailable = state.roomSyncMessage === "roomUnavailable";
+  setText(el.status, room ? t("onlineRoom") : modeLabel());
+  setText(el.roomLobbyTitle, t(unavailable ? "roomUnavailable" : waiting ? "waitingOpponent" : "chooseSideTitle"));
+  const instruction = waiting ? t("roomWaitingDetail", { side: sideLabel(enemyOf(ownSide)) }) : t(room ? "roomChooseDetail" : "computerMode");
+  setText(el.roomLobbyDetail, state.roomSyncMessage ? t(unavailable ? "roomUnavailableDetail" : state.roomSyncMessage) : instruction);
+  el.roomInvite.hidden = !room;
+  setText(el.roomCodeLabel, t("roomPlaceholder"));
+  setText(el.roomCode, room?.code || "");
+  setText(el.copyRoomInvite, t("roomCopyInvite"));
+  el.copyRoomInvite.disabled = unavailable;
+  setText(el.roomSeatFeedback, state.roomSeatMessage ? t(state.roomSeatMessage) : "");
+  setText(el.roomCopyFeedback, state.roomCopyMessage ? t(state.roomCopyMessage) : "");
+  for (const button of el.roomSeats) {
+    const side = button.dataset.side;
+    const occupied = room?.players?.[side] || state.roomSeatConflict === side;
+    const pending = state.pendingRoomSeat?.side === side;
+    const status = side === ownSide ? "roomSeatYours" : occupied ? "roomSeatTaken" : pending ? "roomSeatPending" : "roomSeatOpen";
+    button.disabled = unavailable || waiting || Boolean(occupied);
+    button.setAttribute("aria-disabled", String(button.disabled || Boolean(state.pendingRoomSeat)));
+    button.dataset.seat = side === ownSide ? "yours" : occupied ? "taken" : waiting || unavailable ? "waiting" : "open";
+    setText(button.querySelector("strong"), sideLabel(side));
+    setText(button.querySelector(".roomSeatStatus"), room ? t((waiting || unavailable) && !occupied ? "roomSeatEmpty" : status) : t("chooseHumanSideButton", { side: sideLabel(side) }));
   }
-  el.board.append(box);
-  el.specials.innerHTML = "";
-  el.hand.innerHTML = "";
-  el.battle.textContent = t("chooseSideBattle");
-  el.defeatedPieces.innerHTML = "";
-  el.discards.innerHTML = "";
-  el.log.innerHTML = "";
+  renderRoomBriefing(unavailable ? null : ownSide);
+  if (entering || focusedSeat?.disabled) focusTableElement(el.roomLobbyTitle);
+}
+
+function renderRoomBriefing(side) {
+  el.roomBriefing.hidden = !side;
+  if (!side) return;
+  setText(el.roomBriefingTitle, t("deploymentPreviewCards"));
+  const content = `${side}:${getLanguage()}`;
+  if (el.roomBriefingCards.dataset.content === content) return;
+  el.roomBriefingCards.replaceChildren();
+  for (const card of SPECIAL_CARDS[side]) {
+    const entry = document.createElement("div");
+    const name = document.createElement("dt");
+    const description = document.createElement("dd");
+    name.textContent = specialName(card);
+    description.textContent = specialText(card);
+    entry.append(name, description);
+    el.roomBriefingCards.append(entry);
+  }
+  el.roomBriefingCards.dataset.content = content;
 }
 
 async function chooseOnlineSide(side) {
-  const response = await fetch(`/api/rooms/${state.online.code}/side`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ playerId: state.online.playerId, side })
-  });
-  const data = await response.json();
-  if (!response.ok) return alert(data.error);
-  state.online = data;
-  render();
+  const room = state.online;
+  if (room.side || room.players?.[side] || state.roomSeatConflict === side || state.pendingRoomSeat) return;
+  const request = { side };
+  state.pendingRoomSeat = request;
+  state.roomSeatMessage = "";
+  renderLobby(false);
+  try {
+    const response = await fetch(`/api/rooms/${room.code}/side`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ playerId: room.playerId, side })
+    });
+    const data = await response.json();
+    if (state.pendingRoomSeat !== request || !isCurrentRoom(room)) return;
+    if (!response.ok) {
+      const taken = response.status === 409 && data.error === "Side is occupied";
+      state.roomSeatMessage = taken ? "roomSeatConflict" : "roomSeatFailed";
+      if (taken) state.roomSeatConflict = side;
+      return;
+    }
+    if (data.version >= state.online.version) state.online = data;
+  } catch {
+    if (state.pendingRoomSeat === request && isCurrentRoom(room)) state.roomSeatMessage = "roomSeatFailed";
+  } finally {
+    if (state.pendingRoomSeat === request) {
+      state.pendingRoomSeat = null;
+      render();
+    }
+  }
 }
 
-function renderSpecialRoutes(view) {
+for (const button of el.roomSeats) {
+  button.addEventListener("click", () => {
+    if (state.mode === "online") chooseOnlineSide(button.dataset.side);
+    else chooseComputerSide(button.dataset.side);
+  });
+}
+
+el.copyRoomInvite.addEventListener("click", async () => {
+  const room = state.online;
+  if (!room || el.roomLobby.hidden) return;
+  const url = new URL("/", location.href);
+  url.searchParams.set("room", room.code);
+  let message = "roomCopied";
+  try {
+    await navigator.clipboard.writeText(url.href);
+  } catch {
+    if (!isCurrentRoom(room) || el.roomLobby.hidden) return;
+    const selection = window.getSelection();
+    selection.selectAllChildren(el.roomCode);
+    message = "roomCopyFallback";
+  }
+  if (!isCurrentRoom(room) || el.roomLobby.hidden) return;
+  state.roomCopyMessage = message;
+  setText(el.roomCopyFeedback, t(message));
+});
+
+function renderSpecialRoutes(view, march) {
+  displayedRoutes = (view.specialRoutes || []).map(route => ({
+    ...route,
+    highlighted: march?.destinations.get(route.to)?.route === route
+  }));
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.classList.add("routeOverlay");
   svg.setAttribute("aria-hidden", "true");
   el.board.prepend(svg);
-  requestAnimationFrame(() => drawSpecialRoutes(view, svg));
+  requestAnimationFrame(() => {
+    if (svg.parentNode === el.board) drawSpecialRoutes(displayedRoutes, svg);
+  });
 }
 
-function drawSpecialRoutes(view, svg) {
+function drawSpecialRoutes(routes, svg) {
   const boardRect = el.board.getBoundingClientRect();
-  svg.setAttribute("viewBox", `0 0 ${el.board.scrollWidth} ${el.board.scrollHeight}`);
-  svg.setAttribute("width", el.board.scrollWidth);
-  svg.setAttribute("height", el.board.scrollHeight);
-  for (const route of view.specialRoutes || []) {
+  const { clientWidth: width, clientHeight: height } = el.board;
+  svg.replaceChildren();
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("width", width);
+  svg.setAttribute("height", height);
+  for (const route of routes) {
     const from = el.board.querySelector(`[data-region="${route.from}"]`);
     const to = el.board.querySelector(`[data-region="${route.to}"]`);
     if (!from || !to) continue;
+    const layer = document.createElementNS("http://www.w3.org/2000/svg", "g");
+    layer.classList.toggle("marchRoute", route.highlighted);
+    svg.append(layer);
     const { start, end } = routePoints(from, to, boardRect, route);
     if (route.kind === "river") {
-      drawRiverRoute(svg, route, start, end);
+      drawRiverRoute(layer, route, start, end);
       continue;
     }
     if (route.arrowYOffset) end.y += route.arrowYOffset;
@@ -593,14 +916,13 @@ function drawSpecialRoutes(view, svg) {
     const line = document.createElementNS("http://www.w3.org/2000/svg", "path");
     line.setAttribute("d", `M ${start.x} ${start.y} Q ${midX} ${midY + curve} ${end.x} ${end.y}`);
     line.classList.add("specialRoute", route.kind);
-    svg.append(line);
-    svg.append(arrowHead(start, end, route.kind));
+    layer.append(line, arrowHead(start, end, route.kind));
     const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
     label.setAttribute("x", start.x + (end.x - start.x) * 0.18);
     label.setAttribute("y", start.y + (end.y - start.y) * 0.18 - 8);
     label.classList.add("routeLabel", route.kind);
     label.textContent = routeLabel(route.label);
-    svg.append(label);
+    layer.append(label);
   }
 }
 
@@ -613,7 +935,7 @@ function drawRiverRoute(svg, route, start, end) {
   glyph.setAttribute("x", (arrowStart.x + arrowEnd.x) / 2);
   glyph.setAttribute("y", arrowY + 5);
   glyph.classList.add("routeGlyph", "river");
-  glyph.textContent = "->";
+  glyph.textContent = "→";
   svg.append(glyph);
   const label = document.createElementNS("http://www.w3.org/2000/svg", "text");
   label.setAttribute("x", (arrowStart.x + arrowEnd.x) / 2);
@@ -664,35 +986,97 @@ function arrowHead(start, end, kind) {
   return head;
 }
 
-function regionBox(view, region) {
+function regionBox(view, region, duelRegion, isResultSite, march) {
   const box = document.createElement("article");
   box.className = "region";
   const regionPieces = view.pieces.filter((item) => item.location === region.id && item.alive);
   const palantirLit = regionPieces.some((piece) => piece.illuminated);
   if (region.id === "shire" || region.id === "mordor") box.classList.add("home");
   if (region.mountain) box.classList.add("mountain");
+  if (duelRegion === region.id) box.classList.add("battleRegion");
   if (palantirLit) box.classList.add("palantirLit");
   box.dataset.region = region.id;
-  const header = document.createElement("div");
+  const slots = setupCapacity(view, region.id);
+  const occupied = slots ? Object.values(view.setup.own.placements).filter(id => id === region.id).length : 0;
+  const canDeploy = slots && setupCanPlace(view, region.id);
+  const destination = march?.destinations.get(region.id);
+  const header = document.createElement(canDeploy ? "button" : "div");
   header.className = "regionHeader";
-  header.innerHTML = `<strong>${regionName(region)}</strong><span>${palantirLit ? "PAL" : regionMarker(view, region)}</span>`;
+  const marker = palantirLit ? "PAL" : slots ? `${occupied}/${slots}` : region.capacity;
+  const name = regionName(region);
+  header.innerHTML = `<strong>${name}</strong><span>${marker}</span>`;
+  box.append(header);
+  if (march && box.classList.contains("home")) {
+    box.classList.add("marchLandmark");
+    box.tabIndex = -1;
+    box.setAttribute("aria-label", name);
+  }
+  if (march?.piece?.location === region.id) box.classList.add("marchOrigin");
+  if (destination) addMarchTarget(box, march.piece, region, destination);
+  if (isResultSite) {
+    box.classList.add("resultRegion");
+    box.tabIndex = -1;
+    box.setAttribute("aria-label", t("resultSiteDetail", { region: name }));
+    const pin = document.createElement("i");
+    pin.className = "resultPin";
+    pin.setAttribute("aria-hidden", "true");
+    box.append(pin);
+  }
+  if (slots) {
+    box.classList.add("deploymentRegion");
+    if (occupied === slots) box.classList.add("deploymentRegionFull");
+    box.append(deploymentSlots(slots, occupied));
+  }
   const pieces = document.createElement("div");
   pieces.className = "pieces";
   for (const piece of regionPieces) pieces.append(pieceButton(view, piece));
   for (const piece of playbackGhostPieces(view, region.id)) pieces.append(eventGhostButton(piece));
-  box.append(header, pieces);
-  if (view.status === "setup" && setupCanPlace(view, region.id)) {
+  box.append(pieces);
+  if (canDeploy) {
     box.classList.add("destination");
-    box.addEventListener("click", () => submitAction({ type: "placeSetupPiece", pieceId: state.selectedPiece, regionId: region.id }));
-  }
-  const selectedMoves = view.status !== "setup" && state.selectedPiece ? view.legalMoves[state.selectedPiece] || [] : [];
-  if (selectedMoves.includes(region.id)) {
-    box.classList.add("destination");
-    box.addEventListener("click", () => {
-      if (!state.animatingMove && !playbackActive()) submitAction({ type: "move", pieceId: state.selectedPiece, to: region.id });
+    header.type = "button";
+    header.classList.add("setupDestination");
+    header.dataset.setupTarget = region.id;
+    const piece = view.pieces.find(item => item.id === state.selectedPiece);
+    header.setAttribute("aria-label", t("deploymentPlaceIn", { piece: pieceName(piece), region: name }));
+    box.addEventListener("click", async event => {
+      const keyboard = event.detail === 0 && event.target === header;
+      const placed = await submitAction({ type: "placeSetupPiece", pieceId: state.selectedPiece, regionId: region.id });
+      if (keyboard && placed) {
+        const next = el.deploymentRoster.querySelector(".inReserve") || el.deploymentNext;
+        if (!next.hidden && !el.app.inert) focusTableElement(next);
+      }
     });
   }
   return box;
+}
+
+function addMarchTarget(box, piece, region, { attack, route }) {
+  const mark = document.createElement("i");
+  mark.className = "marchMark";
+  mark.setAttribute("aria-hidden", "true");
+  const target = document.createElement("button");
+  target.type = "button";
+  target.className = "regionHeader marchTarget";
+  target.dataset.marchTarget = region.id;
+  const action = t(attack ? "marchAttackAt" : "marchMoveTo", { piece: pieceName(piece), region: regionName(region) });
+  const label = route ? t("marchVia", { action, route: routeLabel(route.label) }) : action;
+  target.setAttribute("aria-label", label);
+  target.title = label;
+  box.dataset.march = attack ? "encounter" : route ? "passage" : "march";
+  if (route) box.dataset.passage = route.kind;
+  const header = box.querySelector(".regionHeader");
+  target.append(header.querySelector("strong"), mark);
+  header.replaceWith(target);
+  box.addEventListener("click", async event => {
+    if (state.selectedPiece !== piece.id || state.animatingMove || playbackActive()) return;
+    const keyboard = event.detail === 0 && event.target === target;
+    await submitAction({ type: "move", pieceId: piece.id, to: region.id });
+    if (!el.duelOrders.hidden && !el.app.inert) focusTableElement(el.battleTitle);
+    if (keyboard && !el.app.inert && !el.resultOverlay.open && document.activeElement === document.body) {
+      el.board.closest(".mapColumn").focus({ preventScroll: true });
+    }
+  });
 }
 
 function playbackGhostPieces(view, regionId) {
@@ -717,6 +1101,7 @@ function playbackGhostPieces(view, regionId) {
 function eventGhostButton(piece) {
   const button = document.createElement("button");
   button.className = `piece ${piece.side} eventGhost`;
+  button.classList.toggle("hiddenPiece", piece.strength === null);
   applyEventPieceClasses(button, piece);
   button.disabled = true;
   const power = piece.strength === null ? "?" : piece.strength;
@@ -724,41 +1109,77 @@ function eventGhostButton(piece) {
   return button;
 }
 
-function regionMarker(view, region) {
-  if (view.status !== "setup" || !view.startSlots?.[view.viewer]?.includes(region.id)) return region.capacity;
-  const capacity = view.startSlots[view.viewer].filter((slot) => slot === region.id).length;
-  const occupied = Object.values(view.setup?.own.placements || {}).filter((placed) => placed === region.id).length;
-  return `${occupied}/${capacity}`;
+function deploymentSlots(total, occupied) {
+  const row = document.createElement("div");
+  row.className = "deploymentSlots";
+  row.setAttribute("aria-hidden", "true");
+  for (let index = 0; index < total; index += 1) {
+    const pip = document.createElement("i");
+    pip.classList.toggle("occupied", index < occupied);
+    row.append(pip);
+  }
+  return row;
+}
+
+function setupCapacity(view, regionId) {
+  if (view.status !== "setup" || !view.setup || !view.viewer) return 0;
+  return (view.startSlots?.[view.viewer] || []).filter(slot => slot === regionId).length;
 }
 
 function setupCanPlace(view, regionId) {
-  if (!state.selectedPiece || !view.setup || view.setup.own.ready) return false;
-  if (!view.startSlots?.[view.viewer]?.includes(regionId)) return false;
-  const capacity = view.startSlots[view.viewer].filter((slot) => slot === regionId).length;
+  if (!state.selectedPiece || !view.setup || view.setup.own.ready || awaitingOpponentSeat(view)) return false;
+  if (view.setup.own.placements[state.selectedPiece] === regionId) return false;
+  const capacity = setupCapacity(view, regionId);
   const occupied = Object.entries(view.setup.own.placements)
     .filter(([pieceId, placed]) => pieceId !== state.selectedPiece && placed === regionId)
     .length;
   return occupied < capacity;
 }
 
+function awaitingOpponentSeat(view) {
+  return state.mode === "online" && !state.online.players?.[enemyOf(view.viewer)];
+}
+
 function pieceButton(view, piece) {
   const button = document.createElement("button");
   button.className = `piece ${piece.side}`;
+  button.classList.toggle("hiddenPiece", piece.strength === null);
   button.dataset.piece = piece.id;
   if (state.selectedPiece === piece.id) button.classList.add("selected");
+  if (view.viewer && state.infoPieceId === piece.id) button.classList.add("ledgerInspected");
   if (piece.illuminated) button.classList.add("illuminated");
   if (piece.crebainMarked) button.classList.add("crebainMarked");
   applyEventPieceClasses(button, piece);
   const power = piece.strength === null ? "?" : piece.strength;
   button.innerHTML = `<strong>${power}</strong><span>${pieceName(piece)}</span>`;
   button.title = `${piece.illuminated ? t("palantirIlluminated") : ""}${piece.crebainMarked ? t("crebainMarked") : ""}${pieceText(piece)}`;
-  const canAct = !playbackActive() && !state.animatingMove && piece.side === view.viewer && ((view.status === "setup" && !view.setup?.own.ready) || (view.turn === view.viewer && !view.battle && view.status === "playing"));
-  if (!canAct) button.classList.add("inspectOnly");
+  const canDeploy = view.status === "setup" && !view.setup?.own.ready && !awaitingOpponentSeat(view);
+  const canMove = view.status === "playing" && view.turn === view.viewer && !view.battle;
+  const canAct = !playbackActive() && piece.side === view.viewer && (canDeploy || canMove);
+  const canMarch = canAct && view.status === "playing" && Boolean(view.legalMoves[piece.id]?.length);
+  if (canMarch) {
+    button.classList.add("marchMovable");
+    button.setAttribute("aria-pressed", String(state.selectedPiece === piece.id));
+    const seal = document.createElement("i");
+    seal.className = "marchSeal";
+    seal.setAttribute("aria-hidden", "true");
+    button.append(seal);
+  }
+  if (!canAct || (view.status === "playing" && !canMarch)) button.classList.add("inspectOnly");
   button.addEventListener("click", (event) => {
     event.stopPropagation();
     state.infoPieceId = piece.id;
-    if (canAct && (view.status === "setup" || view.legalMoves[piece.id])) state.selectedPiece = state.selectedPiece === piece.id ? null : piece.id;
+    if (!state.animatingMove && canAct && (view.status === "setup" || canMarch)) {
+      state.selectedPiece = state.selectedPiece === piece.id ? null : piece.id;
+    }
     render();
+    const destination = event.detail === 0 && view.status === "setup" && state.selectedPiece === piece.id
+      ? el.board.querySelector(".setupDestination") : null;
+    if (destination) {
+      focusTableElement(destination);
+    } else if (event.detail === 0 && canMarch && state.selectedPiece === piece.id) {
+      el.board.querySelector(".marchTarget")?.focus();
+    }
   });
   return button;
 }
@@ -784,37 +1205,135 @@ function eventPieceIds(event) {
   ].filter(Boolean);
 }
 
-function renderCharacterInfo(view) {
-  const piece = view.pieces.find((item) => item.id === state.infoPieceId);
+function renderCharacterInfo(view, replaying) {
+  const piece = view.viewer && !replaying ? view.pieces.find((item) => item.id === state.infoPieceId) : null;
+  const region = piece?.alive ? view.regions[piece.location] : null;
+  el.locateCharacter.hidden = !region;
+  el.mapInspect.hidden = !piece?.alive;
   if (!piece) {
-    el.characterInfo.innerHTML = `<p>${t("chooseCharacter")}</p>`;
+    setText(el.characterInfo, t("chooseCharacter"));
+    el.characterInfo.classList.add("characterEmpty");
+    el.mapInspect.textContent = "";
     return;
   }
   const isHidden = piece.name === "Hidden";
   const name = pieceName(piece);
-  const text = pieceText(piece);
-  const portrait = !isHidden ? portraits.byKey.get(piece.id) : null;
-  const portraitWidth = 74;
-  const portraitScale = portrait ? portraitWidth / portrait.width : 1;
-  const spriteWidth = portraits.image ? portraits.image.columns * portraitWidth : portraitWidth;
-  const portraitStyle = portrait
-    ? ` style="background-image: url('/resources/characters.webp'); --avatar-x: -${Math.round(portrait.x * portraitScale)}px; --avatar-y: -${Math.round(portrait.y * portraitScale)}px; --sprite-width: ${spriteWidth}px;"`
-    : "";
-  const strength = piece.strength === null ? "?" : piece.strength;
+  const status = !piece.alive ? t("ledgerDefeated") : region ? regionName(region) : t("ledgerReserve");
+  const strength = isHidden ? t("ledgerHiddenStrength") : t("characterStrength", { value: piece.strength });
+  el.characterInfo.classList.remove("characterEmpty");
+  setText(el.mapInspect, t("ledgerInspect", { piece: name }));
   el.characterInfo.innerHTML = `
-    <div class="characterPortrait ${piece.side}${portrait ? "" : " hiddenPortrait"}"${portraitStyle}>${portrait ? "" : "?"}</div>
     <div class="characterMeta">
       <strong>${name}</strong>
-      <span>${sideLabel(piece.side)} · ${t("characterStrength", { value: strength })}</span>
+      <span>${sideLabel(piece.side)} · ${strength}</span>
+      <span class="characterStatus">${status}</span>
     </div>
-    <p>${isHidden ? t("hiddenPieceInfo") : text}</p>
+    <p>${isHidden ? t("hiddenPieceInfo") : pieceText(piece)}</p>
   `;
+  el.characterInfo.prepend(characterPortrait(piece, piece.side));
 }
 
-function renderDefeatedPieces(view) {
-  el.defeatedPieces.innerHTML = "";
-  for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
-    const defeated = view.pieces.filter((piece) => piece.side === side && !piece.alive);
+function renderFieldLedger(view) {
+  const inPlay = Boolean(view.viewer) && (view.status === "playing" || view.status === "game_over");
+  const replaying = inPlay && playbackActive();
+  const showReport = inPlay && !replaying;
+  renderCharacterInfo(view, replaying);
+  el.ledgerReport.hidden = !inPlay;
+  el.ledgerLosses.hidden = el.ledgerDiscards.hidden = el.ledgerLog.hidden = !showReport;
+  if (!showReport) {
+    el.discardInfo.hidden = true;
+    delete el.discardInfo.dataset.description;
+    el.ledgerDispatch.hidden = !replaying;
+    setText(el.ledgerDispatch, replaying ? t("encounterReplay") : "");
+    for (const element of [el.ledgerOverview, el.defeatedPieces, el.discards, el.discardInfo, el.log]) {
+      element.replaceChildren();
+    }
+    if (!view.viewer) state.ledgerCardId = null;
+    return;
+  }
+  const roster = [SIDES.FELLOWSHIP, SIDES.SAURON].map(side => {
+    const pieces = view.pieces.filter(piece => piece.side === side);
+    return {
+      side,
+      total: pieces.length,
+      defeated: pieces.filter(piece => !piece.alive),
+      handCount: side === view.viewer ? view.hand.length : view.enemyHandCount,
+      discards: view.discards[side] || []
+    };
+  });
+  el.ledgerOverview.replaceChildren(...roster.map(ledgerFaction));
+  const latest = [...(view.lastEvents || [])].reverse().map(event => {
+    if (event.type === "move" || event.type === "specialMove") {
+      return t("ledgerMove", {
+        side: sideLabel(event.piece.side),
+        from: regionName(view.regions[event.from]),
+        to: regionName(view.regions[event.to])
+      });
+    }
+    return eventMessage(event, view);
+  }).find(Boolean);
+  el.ledgerDispatch.hidden = !latest;
+  setText(el.ledgerDispatch, latest || "");
+  renderDefeatedPieces(roster);
+  renderDiscards(roster);
+  renderLog(view);
+}
+
+function ledgerFaction({ side, total, defeated, handCount }) {
+  const alive = total - defeated.length;
+  const row = document.createElement("li");
+  row.className = `ledgerFaction ${side}`;
+  row.innerHTML = `
+    <strong>${sideLabel(side)}</strong>
+    <span>${t("ledgerStanding", { alive, total })}</span>
+    <div class="ledgerRanks" aria-hidden="true"></div>
+    <span class="ledgerHand">${t("ledgerHand")} <b>${handCount ?? "–"}</b></span>
+  `;
+  const ranks = row.querySelector(".ledgerRanks");
+  for (let index = 0; index < total; index += 1) {
+    const marker = document.createElement("i");
+    marker.classList.toggle("standing", index < alive);
+    ranks.append(marker);
+  }
+  return row;
+}
+
+function applySprite(element, source, image, rect) {
+  if (!image || !rect) return false;
+  const width = rect.width || rect.w;
+  const height = rect.height || rect.h;
+  element.style.backgroundImage = `url("${source}")`;
+  element.style.backgroundSize = `${image.width / width * 100}% ${image.height / height * 100}%`;
+  element.style.backgroundPosition = `${rect.x / (image.width - width) * 100}% ${rect.y / (image.height - height) * 100}%`;
+  return true;
+}
+
+function characterPortrait(piece, side) {
+  const portrait = document.createElement("span");
+  portrait.className = `characterPortrait ${side || ""}`;
+  portrait.setAttribute("aria-hidden", "true");
+  const known = piece && piece.name !== "Hidden" && piece.strength !== null;
+  const art = known ? portraits.byKey.get(piece.id) : null;
+  const hasArt = applySprite(portrait, "/resources/characters.webp", portraits.image, art);
+  if (!hasArt) {
+    portrait.classList.add(known ? "portraitPending" : "hiddenPortrait");
+    portrait.textContent = known ? "◆" : "?";
+  }
+  return portrait;
+}
+
+function renderDefeatedPieces(roster) {
+  const focusedId = el.defeatedPieces.contains(document.activeElement) ? document.activeElement.dataset.casualty : null;
+  const casualties = roster.flatMap(faction => faction.defeated);
+  setText(el.defeatedTotal, String(casualties.length));
+  el.defeatedPieces.replaceChildren();
+  if (!casualties.length) {
+    el.defeatedPieces.textContent = t("ledgerNoLosses");
+    if (focusedId) el.ledgerLosses.querySelector("summary").focus({ preventScroll: true });
+    return;
+  }
+  for (const { side, defeated } of roster) {
+    if (!defeated.length) continue;
     const group = document.createElement("div");
     group.className = `defeatedGroup ${side}`;
     const title = document.createElement("strong");
@@ -822,27 +1341,28 @@ function renderDefeatedPieces(view) {
     group.append(title);
     const list = document.createElement("div");
     list.className = "defeatedList";
-    if (!defeated.length) {
-      const empty = document.createElement("span");
-      empty.className = "emptyDefeated";
-      empty.textContent = t("none");
-      list.append(empty);
-    }
     for (const piece of defeated) list.append(defeatedPieceButton(piece));
     group.append(list);
     el.defeatedPieces.append(group);
+  }
+  if (focusedId) {
+    const focused = el.defeatedPieces.querySelector(`[data-casualty="${CSS.escape(focusedId)}"]`);
+    (focused || el.ledgerLosses.querySelector("summary")).focus({ preventScroll: true });
   }
 }
 
 function defeatedPieceButton(piece) {
   const button = document.createElement("button");
+  button.type = "button";
   button.className = `defeatedPiece ${piece.side}`;
-  if (state.infoPieceId === piece.id) button.classList.add("selectedDefeated");
+  button.dataset.casualty = piece.id;
+  button.setAttribute("aria-controls", "characterInfo");
   button.innerHTML = `<strong>${piece.strength ?? "?"}</strong><span>${pieceName(piece)}</span>`;
   button.title = pieceText(piece);
   button.addEventListener("click", () => {
     state.infoPieceId = piece.id;
     render();
+    focusTableElement(el.characterTitle);
   });
   return button;
 }
@@ -946,13 +1466,106 @@ function regionCenter(region) {
   return { x: rect.cx, y: rect.cy };
 }
 
+function renderDeployment(view) {
+  const setup = view.status === "setup" && view.viewer ? view.setup?.own : null;
+  const focusedPiece = el.deploymentRoster.contains(document.activeElement) ? document.activeElement.dataset.piece : null;
+  el.deploymentStage.hidden = el.deploymentOrders.hidden = !setup;
+  el.tactics.hidden = Boolean(setup);
+  el.tacticsTab.href = setup ? "#deploymentOrders" : "#tactics";
+  el.deploymentRoster.replaceChildren();
+  el.turnBanner.hidden = Boolean(setup);
+  if (!setup) {
+    el.deploymentCards.replaceChildren();
+    return;
+  }
+
+  const pieces = view.pieces.filter(piece => piece.alive && piece.side === view.viewer);
+  const placed = Object.keys(setup.placements).length;
+  const total = view.startSlots[view.viewer].length;
+  const cardCount = setup.specialSelection.length;
+  const cardTotal = 2;
+  el.deploymentTitle.textContent = t("deploymentTitle", { side: sideLabel(view.viewer) });
+  el.deploymentPrivacy.textContent = t("deploymentPrivacy");
+  el.deploymentPieceCount.textContent = t("deploymentPieces", { count: placed, total });
+  el.deploymentPieceMeter.max = total;
+  el.deploymentPieceMeter.value = placed;
+  el.deploymentCardCount.textContent = t("deploymentCards", { count: cardCount, total: cardTotal });
+  el.deploymentCardMeter.max = cardTotal;
+  el.deploymentCardMeter.value = cardCount;
+  el.tacticsTab.textContent = t("specialCards");
+  for (const piece of pieces) {
+    const assignment = setup.placements[piece.id];
+    const button = pieceButton(view, piece);
+    button.classList.add("deploymentPiece");
+    button.classList.toggle("inReserve", !assignment);
+    button.setAttribute("aria-pressed", String(state.selectedPiece === piece.id));
+    const name = document.createElement("strong");
+    name.textContent = pieceName(piece);
+    const location = document.createElement("small");
+    location.textContent = assignment ? regionName(view.regions[assignment]) : t("deploymentUnplaced");
+    const power = document.createElement("span");
+    power.className = "deploymentPower";
+    power.textContent = piece.strength ?? "?";
+    power.setAttribute("aria-hidden", "true");
+    button.setAttribute("aria-controls", "board");
+    button.setAttribute("aria-label", `${name.textContent} · ${t("characterStrength", { value: power.textContent })} · ${location.textContent}`);
+    button.replaceChildren(characterPortrait(piece, piece.side), name, location, power);
+    el.deploymentRoster.append(button);
+  }
+  if (focusedPiece) {
+    el.deploymentRoster.querySelector(`[data-piece="${CSS.escape(focusedPiece)}"]`)?.focus({ preventScroll: true });
+  }
+  const selected = pieces.find(piece => piece.id === state.selectedPiece);
+  const available = selected && view.startSlots[view.viewer].some(regionId => setupCanPlace(view, regionId));
+  const editable = !setup.ready;
+  const canRemove = editable && selected && Boolean(setup.placements[selected.id]);
+  const opponent = sideLabel(enemyOf(view.viewer));
+  let order = t("deploymentHint");
+  let next = cardCount < cardTotal ? "cards" : "";
+  if (setup.ready) {
+    order = t("deploymentWaiting", { side: opponent });
+    next = "edit";
+  } else if (selected) {
+    order = t(available ? "deploymentSelectRegion" : "deploymentNoRegion", { piece: pieceName(selected) });
+    next = available ? "map" : "";
+  } else if (view.setup.canReady) {
+    order = t("deploymentReady");
+    next = "ready";
+  } else if (placed === total) {
+    order = t("deploymentCardsNeeded");
+  }
+  if (el.deploymentOrder.textContent !== order) el.deploymentOrder.textContent = order;
+  el.deploymentNext.dataset.target = next;
+  el.deploymentNext.hidden = !next;
+  if (next) {
+    el.deploymentNext.textContent = t({
+      cards: "deploymentGoCards",
+      map: "deploymentGoMap", ready: "deploymentGoConfirm", edit: "editSetup"
+    }[next]);
+  }
+  el.setupRandom.textContent = t("randomize");
+  el.setupClear.textContent = t("clear");
+  el.setupReady.textContent = t("deploymentConfirm");
+  el.setupEdit.textContent = t("editSetup");
+  el.setupRandom.disabled = !editable;
+  el.setupClear.disabled = !editable || placed === 0;
+  el.deploymentRemove.hidden = !canRemove;
+  if (canRemove) el.deploymentRemove.textContent = t("deploymentRemove", { piece: pieceName(selected) });
+  el.setupReady.disabled = !editable || !view.setup.canReady;
+  el.setupReady.hidden = setup.ready;
+  el.setupEdit.hidden = !setup.ready;
+  el.deploymentBackToRoster.hidden = !editable || placed === total;
+  el.deploymentBackToRoster.textContent = t("deploymentGoRoster");
+  el.deploymentReadyHint.textContent = setup.ready ? t("deploymentConfirmed") :
+    view.setup.canReady ? t("deploymentStartWhenReady") :
+    placed < total ? t("deploymentPiecesLeft", { count: total - placed }) : t("deploymentCardsNeeded");
+  renderDeploymentCards(view, setup, opponent);
+}
+
 function renderSpecials(view) {
   el.specials.innerHTML = "";
   el.specials.classList.toggle("waitingArea", view.status === "playing" && view.turn !== view.viewer && !view.battle);
-  if (view.status === "setup") {
-    renderSetupControls(view);
-    return;
-  }
+  if (view.status === "setup") return;
   for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
     const group = document.createElement("div");
     group.className = "specialGroup";
@@ -978,75 +1591,42 @@ function renderSpecials(view) {
   }
 }
 
-function renderSetupControls(view) {
-  if (!view.viewer) return;
-  const setup = view.setup?.own;
-  const cards = SPECIAL_SETUP[view.viewer] || [];
-  const selected = new Set(setup?.specialSelection || []);
-  const cardWrap = document.createElement("div");
-  cardWrap.className = "setupCards";
-  for (const [id, name] of cards) {
+function renderDeploymentCards(view, setup, opponent) {
+  const cards = SPECIAL_CARDS[view.viewer] || [];
+  const selected = new Set(setup.specialSelection);
+  const focusedCard = el.deploymentCards.contains(document.activeElement) ? document.activeElement.dataset.setupCard : null;
+  el.deploymentOrdersTitle.textContent = t("specialCards");
+  const cardHint = setup.ready ? "deploymentCardsConfirmed" :
+    selected.size === 2 ? "deploymentChangeCards" : "deploymentCardHint";
+  el.deploymentCardHint.textContent = t(cardHint);
+  el.deploymentCards.replaceChildren();
+  for (const card of cards) {
+    const { id } = card;
     const button = document.createElement("button");
+    button.type = "button";
     button.className = "specialCard";
-    if (selected.has(id)) button.classList.add("selectedSetup");
-    button.innerHTML = `<strong>${specialName({ id, name })}</strong><span>${selected.has(id) ? t("selected") : t("available")}</span>`;
-    button.disabled = setup?.ready || (!selected.has(id) && selected.size >= 2);
+    button.dataset.setupCard = id;
+    button.setAttribute("aria-pressed", String(selected.has(id)));
+    button.innerHTML = `<strong>${specialName(card)}</strong><span>${specialText(card)}</span>`;
+    button.disabled = setup.ready || (!selected.has(id) && selected.size >= 2);
     button.addEventListener("click", () => {
       const next = new Set(selected);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       submitAction({ type: "setSpecialSelection", cards: [...next] });
     });
-    cardWrap.append(button);
+    el.deploymentCards.append(button);
   }
-  el.specials.append(cardWrap);
-
-  const unplaced = view.pieces.filter((piece) => piece.side === view.viewer && piece.alive && !piece.location);
-  const unplacedBox = document.createElement("div");
-  unplacedBox.className = "setupPieces";
-  for (const piece of unplaced) unplacedBox.append(pieceButton(view, piece));
-  if (unplaced.length) el.specials.append(unplacedBox);
-
-  const actions = document.createElement("div");
-  actions.className = "setupActions";
-  const random = document.createElement("button");
-  random.textContent = t("randomize");
-  random.disabled = setup?.ready;
-  random.addEventListener("click", () => submitAction({ type: "randomizeSetupPieces" }));
-  const clear = document.createElement("button");
-  clear.textContent = t("clear");
-  clear.disabled = setup?.ready;
-  clear.addEventListener("click", () => submitAction({ type: "clearSetupPlacements" }));
-  const ready = document.createElement("button");
-  ready.textContent = t("ready");
-  ready.disabled = setup?.ready || !view.setup?.canReady;
-  ready.addEventListener("click", () => submitAction({ type: "readySetup" }));
-  const unready = document.createElement("button");
-  unready.textContent = t("editSetup");
-  unready.disabled = !setup?.ready;
-  unready.addEventListener("click", () => submitAction({ type: "unreadySetup" }));
-  actions.append(random, clear, ready, unready);
-  el.specials.append(actions);
-
-  const publicCards = document.createElement("div");
-  publicCards.className = "specialGroup";
-  const other = enemyOf(view.viewer);
-  const ownSelected = view.specials?.[view.viewer]?.selected || [];
-  const enemySelected = view.specials?.[other]?.selected || [];
-  publicCards.innerHTML = `<strong>${t("publicSpecials")}</strong>`;
-  const own = document.createElement("div");
-  own.className = "usedSpecials";
-  own.textContent = `${sideLabel(view.viewer)}: ${ownSelected.map((card) => specialName(card)).join(", ") || t("none")}`;
-  const enemy = document.createElement("div");
-  enemy.className = "usedSpecials";
-  enemy.textContent = `${sideLabel(other)}: ${enemySelected.map((card) => specialName(card)).join(", ") || t("none")}`;
-  publicCards.append(own, enemy);
-  el.specials.append(publicCards);
-
-  const status = document.createElement("div");
-  status.className = "usedSpecials";
-  status.textContent = `${t("opponent")}: ${view.setup?.opponentReady ? t("readyState") : t("notReady")}`;
-  el.specials.append(status);
+  if (focusedCard) {
+    el.deploymentCards.querySelector(`[data-setup-card="${CSS.escape(focusedCard)}"]`)?.focus({ preventScroll: true });
+  }
+  const opponentCards = view.specials[enemyOf(view.viewer)]?.selected || [];
+  const opponentReady = view.setup.opponentReady;
+  const status = t(opponentReady ? "deploymentOpponentReady" : "deploymentOpponentWaiting", { side: opponent });
+  el.deploymentOpponentState.parentElement.dataset.ready = String(opponentReady);
+  if (el.deploymentOpponentState.textContent !== status) el.deploymentOpponentState.textContent = status;
+  el.deploymentOpponentCards.hidden = !opponentCards.length;
+  el.deploymentOpponentCards.textContent = opponentCards.map(specialName).join(" · ");
 }
 
 function chooseSpecialTarget(view, card, targets) {
@@ -1079,22 +1659,47 @@ function specialTargetLabel(view, target) {
   return t("use");
 }
 
-function renderHand(view) {
-  el.hand.innerHTML = "";
-  el.hand.classList.toggle("waitingArea", view.status === "playing" && view.turn !== view.viewer && !view.battle);
-  if (view.status === "setup") return;
-  for (const card of view.hand) {
+function renderHand(view, choice) {
+  el.hand.replaceChildren();
+  el.hand.classList.toggle("handPlayable", Boolean(choice));
+  if (el.combatSection.hidden) return;
+  const pending = pendingDuelCard(view, choice);
+  for (const card of choice?.cards ?? view.hand) {
     const button = document.createElement("button");
-    button.className = "card";
-    if (state.infoCard?.id === card.id) button.classList.add("selectedCard");
-    button.innerHTML = `<strong>${cardName(card)}</strong><span>${card.kind === "number" ? t("strength", { value: card.value }) : t("text")}</span>`;
+    button.type = "button";
+    button.className = `card ${card.side}`;
+    button.dataset.cardId = card.id;
+    button.setAttribute("aria-controls", "cardInfo");
+    const number = card.kind === "number";
+    button.setAttribute("aria-label", number ? cardTypeLabel(card) : `${cardName(card)} · ${cardTypeLabel(card)}`);
+    button.append(combatCardFace(card));
+    if (!number) {
+      const name = document.createElement("strong");
+      name.textContent = cardName(card);
+      button.append(name);
+    }
     button.title = cardText(card);
-    if (!canPlayCombatCard(view)) button.classList.add("inspectOnly");
-    button.addEventListener("click", () => {
-      state.infoCard = { id: card.id, source: "hand" };
-      render();
+    if (!choice) button.classList.add("inspectOnly");
+    if (pending) button.setAttribute("aria-disabled", "true");
+    button.addEventListener("click", event => {
+      if (pendingDuelCard(view, choice)) return;
+      state.infoCard = { id: card.id, source: choice?.action || "hand" };
+      updateHandSelection();
+      renderCardInfo(view, choice);
+      const confirm = el.cardInfo.querySelector(".cardInfoAction:not([disabled])");
+      if (!event.detail && confirm) focusTableElement(confirm);
+      else if (matchMedia("(any-pointer: coarse)").matches) el.cardInfo.scrollIntoView({ block: "nearest" });
     });
     el.hand.append(button);
+  }
+  updateHandSelection(pending?.cardId);
+}
+
+function updateHandSelection(cardId = state.infoCard?.id) {
+  for (const button of el.hand.children) {
+    const selected = button.dataset.cardId === cardId;
+    button.classList.toggle("selectedCard", selected);
+    button.setAttribute("aria-pressed", String(selected));
   }
 }
 
@@ -1104,46 +1709,159 @@ function canPlayCombatCard(view) {
     view.battle.sauronPiece !== "warg" &&
     !view.battle.cards.sauron &&
     view.viewer === SIDES.FELLOWSHIP;
-  return Boolean(view.battle && view.battle.phase === "cards" && !view.battle.cards[view.viewer] && !gandalfWait && view.status === "playing");
+  return Boolean(view.viewer && !playbackActive() && !state.animatingMove && view.battle?.phase === "cards" &&
+    !view.battle.cards[view.viewer] && !gandalfWait && view.status === "playing");
 }
 
-function renderBattle(view) {
-  if (state.playback.activeEvent) {
-    el.battle.innerHTML = `<strong>${t("eventPlaybackTitle")}</strong><br>${eventMessage(state.playback.activeEvent, view)}`;
-    const cards = renderPlaybackCards(state.playback.activeEvent);
-    if (cards) el.battle.append(cards);
+function duelCardChoice(view) {
+  if (canPlayCombatCard(view)) return { action: "playCard", cards: view.hand };
+  if (view.viewer && !playbackActive() && !state.animatingMove && view.battle?.phase === "magic" &&
+      view.battle.magicPending?.[0] === view.viewer) {
+    return { action: "chooseMagic", cards: view.discards[view.viewer] };
+  }
+  return null;
+}
+
+function renderDuelOrders(view, choice) {
+  const active = document.activeElement;
+  const hadDuelFocus = el.duelOrders.contains(active);
+  const focusedCard = el.hand.contains(active) ? active.dataset.cardId : null;
+  const focusedConfirm = el.cardInfo.contains(active) && active.classList.contains("cardInfoAction");
+  const priorPhase = el.duelOrders.dataset.phase;
+  const priorAction = el.combatSection.dataset.choice;
+  const show = Boolean(view.viewer && (view.battle || !el.duelStage.hidden) && view.status !== "setup" &&
+    (view.status === "playing" || playbackActive()));
+  el.duelOrders.hidden = el.battleTitle.hidden = el.battle.hidden = !show;
+  el.duelOrders.dataset.phase = show ? (playbackActive() ? "replay" : view.battle.phase) : "";
+  el.combatSection.hidden = !view.viewer || view.status === "setup";
+  el.combatSection.dataset.choice = choice?.action || "";
+  if (priorAction !== el.combatSection.dataset.choice) state.infoCard = null;
+  const area = choice ? el.duelOrders : el.combatReserve;
+  if (el.combatSection.parentElement !== area) area.append(el.combatSection);
+  if (show) {
+    el.tacticsTab.href = "#duelOrders";
+    setText(el.tacticsTab, t("battle"));
+    renderBattle(view, choice);
+  } else {
+    el.battle.replaceChildren();
+  }
+  setText(el.handTitle, choice ? t(choice.action === "chooseMagic" ? "duelDiscardCount" : "duelHandCount", {
+    count: choice.cards.length
+  }) : t("combatCards"));
+  renderHand(view, choice);
+  renderCardInfo(view, choice);
+  if (active !== document.activeElement && !el.app.inert && !state.coverVisible) {
+    let target = null;
+    if (focusedCard && priorAction === el.combatSection.dataset.choice) target = handButton(focusedCard);
+    if (focusedConfirm) target = el.cardInfo.querySelector(".cardInfoAction:not([disabled])");
+    if (hadDuelFocus && !target && show && priorPhase === el.duelOrders.dataset.phase) {
+      target = [...el.battle.querySelectorAll("button:enabled")].find(button => button.textContent === active.textContent);
+    }
+    if (target) target.focus({ preventScroll: true });
+    else if (hadDuelFocus) focusTableElement(show ? el.battleTitle : el.board.closest(".mapColumn"));
+  }
+}
+
+function handButton(id) {
+  return el.hand.querySelector(`[data-card-id="${CSS.escape(id)}"]`);
+}
+
+function renderDuelStage(view) {
+  const event = state.playback.activeEvent;
+  const battle = view.battle;
+  const cardReveal = event?.type === "cardReveal";
+  const opening = event && state.playback.events.slice(0, state.playback.index + 1)
+    .findLast(item => item.type === "battleStart");
+  if (!view.viewer || (!battle && !opening && !cardReveal)) {
+    el.duelStage.hidden = true;
+    el.duelLineup.replaceChildren();
     return;
   }
-  if (view.status === "game_over") {
-    const winner = sideLabel(view.winner);
-    el.battle.innerHTML = `<strong>${winner} ${t("victory")}</strong><br>${view.reason}`;
-    const actions = document.createElement("div");
-    actions.className = "battleActions";
-    const restart = document.createElement("button");
-    restart.className = "primary";
-    restart.textContent = state.mode === "online" ? t("restartRoom") : t("newLocalGame");
-    restart.addEventListener("click", restartCurrentGame);
-    const showResult = document.createElement("button");
-    showResult.textContent = t("showResult");
-    showResult.addEventListener("click", () => {
-      state.dismissedResultGameId = null;
-      render();
-    });
-    actions.append(restart, showResult);
-    el.battle.append(actions);
+
+  const regionId = (cardReveal ? event.region : undefined) ?? battle?.region ?? opening?.region;
+  const region = view.regions[regionId];
+  el.duelStage.dataset.stage = cardReveal ? "cards" : "characters";
+  el.duelStage.dataset.landscape = duelLandscape(region);
+  el.duelTitle.textContent = region ? t("duelLocation", { region: regionName(region) }) : t("battle");
+  el.duelCaption.hidden = !cardReveal;
+  el.duelCaption.textContent = cardReveal ? t("duelCards") : "";
+  if (cardReveal) {
+    setDuelPair(...revealedDuelCards(event));
+  } else {
+    const attacker = battle ? view.pieces.find(piece => piece.id === battle.attacker) : opening.attacker;
+    const defender = battle ? view.pieces.find(piece => piece.id === battle.defender) : opening.defender;
+    const attackingSide = attacker?.side || view.turn;
+    setDuelPair(
+      duelCombatant(attacker, attackingSide, "duelAttacker"),
+      duelCombatant(defender, defender?.side || enemyOf(attackingSide), "duelDefender", battle?.phase === "targetChoice")
+    );
+  }
+  el.duelStage.hidden = false;
+  return region?.id;
+}
+
+function duelLandscape(region) {
+  if (region?.mountain) return "mountains";
+  switch (region?.id) {
+    case "fangorn":
+    case "mirkwood": return "woodland";
+    case "mordor":
+    case "dagorlad": return "ashlands";
+    default: return "plains";
+  }
+}
+
+function setDuelPair(first, second) {
+  const divider = document.createElement("span");
+  divider.className = "duelDivider";
+  divider.setAttribute("aria-hidden", "true");
+  el.duelLineup.replaceChildren(first, divider, second);
+}
+
+function duelCombatant(piece, side, role, pending = false) {
+  const tile = document.createElement("div");
+  tile.className = `duelUnit ${side}`;
+  const copy = document.createElement("div");
+  copy.className = "duelUnitCopy";
+  const label = document.createElement("small");
+  label.textContent = `${t(role)} · ${sideLabel(side)}`;
+  const title = document.createElement("strong");
+  title.textContent = pending ? t("duelSelectTarget") : (piece ? pieceName(piece) : t("hidden"));
+  copy.append(label, title);
+  if (piece && piece.name !== "Hidden" && piece.strength !== null) {
+    const power = document.createElement("span");
+    power.className = "duelStrength";
+    power.textContent = t("characterStrength", { value: piece.strength });
+    copy.append(power);
+  }
+  tile.append(characterPortrait(piece, side), copy);
+  return tile;
+}
+
+function renderBattle(view, choice) {
+  const event = state.playback.activeEvent;
+  if (playbackActive()) {
+    setText(el.battleTitle, t("eventPlaybackTitle"));
+    el.battle.textContent = event ? eventMessage(event, view) : t("encounterReplay");
+    if (event?.type === "cardReveal") {
+      const row = document.createElement("div");
+      row.className = "compactReveal";
+      row.setAttribute("aria-hidden", "true");
+      row.append(...revealedDuelCards(event));
+      el.battle.append(row);
+    }
     return;
   }
-  if (view.status === "setup") {
-    el.battle.textContent = t("setupBattle");
+  if (view.battle.phase === "cards" || view.battle.phase === "magic") {
+    renderDuelCardStatus(view, choice);
     return;
   }
-  if (!view.battle) {
-    el.battle.textContent = t("noBattle");
-    return;
-  }
+  const actor = battleActor(view);
+  setText(el.battleTitle, actor && actor !== view.viewer
+    ? t("waitingAction", { side: sideLabel(actor) }) : t("duelDecision"));
   if (view.battle.phase === "targetChoice") {
     const attacker = view.pieces.find((piece) => piece.id === view.battle.attacker);
-    el.battle.innerHTML = `<strong>${pieceName(attacker)}</strong><br>${t("chooseBattleTarget")}`;
+    el.battle.textContent = view.viewer === actor ? t("chooseBattleTarget") : "";
     const actions = document.createElement("div");
     actions.className = "battleActions";
     for (const pieceId of view.battle.targetOptions?.revealed || []) {
@@ -1164,10 +1882,8 @@ function renderBattle(view) {
     el.battle.append(actions);
     return;
   }
-  const a = view.pieces.find((piece) => piece.id === view.battle.attacker);
-  const d = view.pieces.find((piece) => piece.id === view.battle.defender);
   if (view.battle.phase === "samReplace") {
-    el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("samPrompt")}`;
+    el.battle.textContent = t("samPrompt");
     const actions = document.createElement("div");
     actions.className = "battleActions";
     const useSam = document.createElement("button");
@@ -1183,7 +1899,7 @@ function renderBattle(view) {
     return;
   }
   if (view.battle.phase === "samBoost") {
-    el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("samBoostPrompt")}`;
+    el.battle.textContent = t("samBoostPrompt");
     const actions = document.createElement("div");
     actions.className = "battleActions";
     const reveal = document.createElement("button");
@@ -1198,24 +1914,8 @@ function renderBattle(view) {
     el.battle.append(actions);
     return;
   }
-  if (view.battle.phase === "magic") {
-    const pending = view.battle.magicPending?.[0];
-    el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("mustReplaceMagic", { side: sideLabel(pending) })}`;
-    const actions = document.createElement("div");
-    actions.className = "battleActions";
-    for (const card of view.discards[view.viewer] || []) {
-      const button = document.createElement("button");
-      button.textContent = cardName(card);
-      button.title = cardText(card);
-      button.disabled = view.viewer !== pending;
-      button.addEventListener("click", () => submitAction({ type: "chooseMagic", cardId: card.id }));
-      actions.append(button);
-    }
-    el.battle.append(actions);
-    return;
-  }
   if (view.battle.phase === "saruman") {
-    el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("sarumanNoCardsPrompt")}`;
+    el.battle.textContent = t("sarumanNoCardsPrompt");
     const actions = document.createElement("div");
     actions.className = "battleActions";
     const noCards = document.createElement("button");
@@ -1231,7 +1931,7 @@ function renderBattle(view) {
     return;
   }
   if (view.battle.phase === "gwaihir") {
-    el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("gwaihirPrompt")}`;
+    el.battle.textContent = t("gwaihirPrompt");
     const actions = document.createElement("div");
     actions.className = "battleActions";
     const targets = view.specialTargets?.gwaihir || [];
@@ -1253,7 +1953,7 @@ function renderBattle(view) {
   if (view.battle.phase === "retreat" || view.battle.phase === "cardRetreat") {
     const options = Object.values(view.battle.retreatOptions || {})[0] || [];
     const side = view.battle.phase === "cardRetreat" ? view.battle.retreatSide : SIDES.FELLOWSHIP;
-    el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${t("mayRetreat", { side: sideLabel(side) })}`;
+    el.battle.textContent = t("mayRetreat", { side: sideLabel(side) });
     const actions = document.createElement("div");
     actions.className = "battleActions";
     for (const regionId of options) {
@@ -1274,11 +1974,57 @@ function renderBattle(view) {
     el.battle.append(actions);
     return;
   }
-  const myCard = view.battle.cards[view.viewer];
-  const enemyCard = view.battle.cards[enemyOf(view.viewer)];
-  const mine = myCard ? t("yourCard", { card: cardSummary(myCard) }) : t("chooseCombatCard");
-  const enemy = enemyCard ? t("opponentCard", { card: cardSummary(enemyCard) }) : t("waitingOpponent");
-  el.battle.innerHTML = `<strong>${pieceName(a)}</strong> vs <strong>${pieceName(d)}</strong><br>${mine} - ${enemy}`;
+  el.battle.textContent = "";
+}
+
+function renderDuelCardStatus(view, choice) {
+  const magic = view.battle.phase === "magic";
+  const status = battleCardsBannerState(view);
+  const title = magic ? (choice ? t("magicDetail") : t("mustReplaceMagic", { side: sideLabel(battleActor(view)) }))
+    : choice ? t("chooseCombatCard") : status.title;
+  setText(el.battleTitle, title);
+  const seats = document.createElement("ul");
+  seats.className = "duelCardSeats";
+  seats.setAttribute("aria-label", t("combatCards"));
+  for (const side of [view.viewer, enemyOf(view.viewer)]) {
+    const card = view.battle.cards[side];
+    const known = card && card.name !== "Chosen";
+    const replacement = side === view.viewer && view.battle.effectiveCards?.[side];
+    const seat = document.createElement("li");
+    seat.className = `duelCardSeat ${side}`;
+    seat.dataset.cardState = card ? "sealed" : "open";
+    const seal = document.createElement("span");
+    seal.className = "duelCardSeal";
+    seal.setAttribute("aria-hidden", "true");
+    const label = document.createElement("span");
+    label.className = "duelCardSeatCopy";
+    const faction = document.createElement("small");
+    faction.textContent = side === view.viewer ? t("yourSide", { side: sideLabel(side) }) : sideLabel(side);
+    const message = document.createElement("strong");
+    if (known && side !== view.viewer) {
+      message.textContent = t("duelCardShown", { card: duelCardLabel(card) });
+    } else if (known && replacement && replacement.id !== card.id) {
+      message.textContent = t("duelCardReplaced", { original: duelCardLabel(card), card: duelCardLabel(replacement) });
+    } else if (known) {
+      message.textContent = t("duelCardNamed", { card: duelCardLabel(card) });
+    } else {
+      message.textContent = t(card ? "duelCardSealed" : "duelCardOpen");
+    }
+    label.append(faction, message);
+    seat.append(seal, label);
+    seats.append(seat);
+  }
+  el.battle.replaceChildren(seats);
+  if (!magic && !choice && status.detail) {
+    const detail = document.createElement("p");
+    detail.className = "duelOrderHint";
+    detail.textContent = status.detail;
+    el.battle.append(detail);
+  }
+}
+
+function duelCardLabel(card) {
+  return card.kind === "number" ? cardTypeLabel(card) : cardName(card);
 }
 
 function cardSummary(card) {
@@ -1311,53 +2057,122 @@ function eventMessage(event, view) {
   }
   if (event.type === "defeat") return t("eventDefeat", { piece: pieceName(event.piece) });
   if (event.type === "retreat") return t("eventRetreat", { piece: pieceName(event.piece), region: regionName(view.regions[event.to]) });
-  if (event.type === "win") return t("eventWin", { side: sideLabel(event.side), reason: event.reason });
+  if (event.type === "win") {
+    const result = resultDetails({ ...view, winner: event.side, reason: event.reason });
+    return t("eventWin", { side: sideLabel(event.side), reason: result.reason });
+  }
   return "";
 }
 
-function renderPlaybackCards(event) {
-  if (!event || event.type !== "cardReveal") return null;
-  const row = document.createElement("div");
-  row.className = "eventCards";
-  for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
-    const card = event.cards?.[side];
-    const box = document.createElement("div");
-    box.className = `eventCard ${side}`;
-    box.innerHTML = `<strong>${sideLabel(side)}</strong><span>${card ? cardSummary(card) : t("none")}</span>`;
-    row.append(box);
-  }
-  return row;
+function revealedDuelCards(event) {
+  return [SIDES.FELLOWSHIP, SIDES.SAURON].map(side => revealedDuelCard(side, event.cards?.[side], event.effectiveCards?.[side]));
 }
 
-function renderCardInfo(view) {
-  const card = findInspectedCard(view);
-  if (!card) {
-    el.cardInfo.innerHTML = `<p>${t("chooseCardInfo")}</p>`;
+function revealedDuelCard(side, card, effective) {
+  const box = document.createElement("div");
+  box.className = `duelUnit ${side}`;
+  const copy = document.createElement("div");
+  copy.className = "duelUnitCopy";
+  const faction = document.createElement("small");
+  faction.textContent = sideLabel(side);
+  const name = document.createElement("strong");
+  name.textContent = !card ? t("none") : card.kind === "number" ? cardTypeLabel(card) : cardName(card);
+  copy.append(faction, name);
+  if (card) {
+    if (effective && effective.id !== card.id) {
+      const replacement = document.createElement("span");
+      replacement.className = "duelStrength";
+      replacement.textContent = t("duelReplacement", { card: cardName(effective) });
+      copy.append(replacement);
+    }
+    box.append(combatCardFace(card));
+  }
+  box.append(copy);
+  return box;
+}
+
+function cardTypeLabel(card) {
+  return card.kind === "number" ? t("strength", { value: card.value }) : t("text");
+}
+
+function combatCardFace(card) {
+  const face = document.createElement("span");
+  face.className = `cardPortrait ${card.side}`;
+  face.setAttribute("aria-hidden", "true");
+  if (card.kind === "number") {
+    face.classList.add("numberCard");
+    face.textContent = card.value;
+  } else if (!applySprite(face, "/resources/combat_cards.webp", cardArt.image, cardArt.byKey.get(card.id))) {
+    face.classList.add("textCard");
+    face.textContent = "◆";
+  }
+  return face;
+}
+
+function renderCardInfo(view, choice = null) {
+  if (el.combatSection.hidden) {
+    el.cardInfo.replaceChildren();
     return;
   }
-  const art = cardArt.byKey.get(card.id);
-  const artWidth = 74;
-  const artScale = art ? artWidth / art.w : 1;
-  const spriteWidth = cardArt.image ? cardArt.image.columns * artWidth : artWidth;
-  const artStyle = art
-    ? ` style="background-image: url('/resources/combat_cards.webp'); --card-x: -${Math.round(art.x * artScale)}px; --card-y: -${Math.round(art.y * artScale)}px; --card-sprite-width: ${spriteWidth}px;"`
-    : "";
-  const label = card.kind === "number" ? t("strength", { value: card.value }) : t("text");
-  el.cardInfo.innerHTML = `
-    <div class="cardPortrait ${card.side}${art ? "" : " numberCard"}"${artStyle}>${art ? "" : cardName(card)}</div>
+  const pending = pendingDuelCard(view, choice);
+  const card = choice ? choice.cards.find(item => item.id === (pending?.cardId || state.infoCard?.id)) : findInspectedCard(view);
+  if (!card) {
+    const hint = document.createElement("p");
+    const message = !choice ? "chooseCardInfo" : !choice.cards.length ? "duelNoCards"
+      : choice.action === "chooseMagic" ? "duelReviewMagic" : "duelReviewCard";
+    hint.textContent = t(message);
+    el.cardInfo.replaceChildren(hint);
+    el.cardInfo.dataset.selected = "false";
+    return;
+  }
+  el.cardInfo.dataset.selected = "true";
+  describeCombatCard(el.cardInfo, card);
+  if (choice) {
+    const play = document.createElement("button");
+    play.type = "button";
+    play.className = "primary cardInfoAction";
+    play.textContent = t(pending ? "duelCardSubmitting" : choice.action === "chooseMagic" ? "duelConfirmMagic" : "playInspectedCard");
+    play.setAttribute("aria-disabled", String(Boolean(pending)));
+    play.addEventListener("click", () => confirmDuelCard(view, choice, card.id));
+    el.cardInfo.append(play);
+  }
+}
+
+function pendingDuelCard(view, choice) {
+  const request = state.pendingDuelCard;
+  return request && request.gameId === view.id && request.side === view.viewer && request.type === choice?.action ? request : null;
+}
+
+async function confirmDuelCard(view, choice, cardId) {
+  if (pendingDuelCard(view, choice)) return;
+  const request = { gameId: view.id, side: view.viewer, type: choice.action, cardId };
+  state.pendingDuelCard = request;
+  renderDuelOrders(view, choice);
+  try {
+    if (!await submitAction({ type: request.type, cardId })) {
+      const latest = safePassView(currentView());
+      const available = duelCardChoice(latest);
+      if (pendingDuelCard(latest, available) === request && available.cards.some(card => card.id === cardId)) {
+        state.infoCard = { id: cardId, source: request.type };
+      }
+    }
+  } finally {
+    if (state.pendingDuelCard === request) {
+      state.pendingDuelCard = null;
+      if (currentView().id === request.gameId) render();
+    }
+  }
+}
+
+function describeCombatCard(container, card) {
+  container.innerHTML = `
     <div class="cardMeta">
-      <strong>${cardName(card)}</strong>
-      <span>${sideLabel(card.side)} · ${label}</span>
+      <strong>${card.kind === "number" ? t("strengthCard") : cardName(card)}</strong>
+      <span>${sideLabel(card.side)} · ${cardTypeLabel(card)}</span>
     </div>
     <p>${cardText(card)}</p>
   `;
-  if (state.infoCard?.source === "hand" && canPlayCombatCard(view)) {
-    const play = document.createElement("button");
-    play.className = "primary cardInfoAction";
-    play.textContent = t("playInspectedCard");
-    play.addEventListener("click", () => submitAction({ type: "playCard", cardId: card.id }));
-    el.cardInfo.append(play);
-  }
+  container.prepend(combatCardFace(card));
 }
 
 function findInspectedCard(view) {
@@ -1370,64 +2185,173 @@ function findInspectedCard(view) {
   return collections.find((card) => card.id === state.infoCard.id) || null;
 }
 
-function renderDiscards(view) {
-  el.discards.innerHTML = "";
-  for (const side of [SIDES.FELLOWSHIP, SIDES.SAURON]) {
+function renderDiscards(roster) {
+  const focusedId = el.discards.contains(document.activeElement) ? document.activeElement.dataset.discard : null;
+  const allDiscards = roster.flatMap(faction => faction.discards);
+  const inspected = allDiscards.find(card => card.id === state.ledgerCardId);
+  setText(el.discardsTotal, String(allDiscards.length));
+  el.discardInfo.hidden = !inspected;
+  if (inspected) {
+    const description = `${inspected.id}:${getLanguage()}:${Boolean(cardArt.image)}`;
+    if (el.discardInfo.dataset.description !== description) {
+      describeCombatCard(el.discardInfo, inspected);
+      el.discardInfo.dataset.description = description;
+    }
+  } else {
+    state.ledgerCardId = null;
+    delete el.discardInfo.dataset.description;
+    el.discardInfo.replaceChildren();
+  }
+  el.discards.replaceChildren();
+  for (const { side, discards } of roster) {
     const stack = document.createElement("div");
-    stack.className = "discardStack";
+    stack.className = `discardStack ${side}`;
     const title = document.createElement("strong");
     title.textContent = sideLabel(side);
     stack.append(title);
-    if (!view.discards[side].length) {
-      stack.append(` ${t("none")}`);
+    const cards = document.createElement("div");
+    cards.className = "discardPills";
+    if (!discards.length) {
+      cards.textContent = t("ledgerNoDiscards");
     }
-    for (const card of view.discards[side]) {
+    for (const card of discards) {
       const button = document.createElement("button");
+      button.type = "button";
       button.className = "discardCard";
-      if (state.infoCard?.id === card.id) button.classList.add("selectedCard");
+      button.dataset.discard = card.id;
+      button.setAttribute("aria-pressed", String(inspected?.id === card.id));
+      button.setAttribute("aria-controls", "discardInfo");
       button.textContent = cardName(card);
-      button.title = cardText(card);
       button.addEventListener("click", () => {
-        state.infoCard = { id: card.id, source: "discard" };
-        render();
+        state.ledgerCardId = state.ledgerCardId === card.id ? null : card.id;
+        renderDiscards(roster);
+        if (state.ledgerCardId) el.discardInfo.scrollIntoView({ block: "nearest" });
       });
-      stack.append(button);
+      cards.append(button);
     }
+    stack.append(cards);
     el.discards.append(stack);
+  }
+  if (focusedId) {
+    const focused = el.discards.querySelector(`[data-discard="${CSS.escape(focusedId)}"]`);
+    (focused || el.ledgerDiscards.querySelector("summary")).focus({ preventScroll: true });
   }
 }
 
 function renderLog(view) {
-  el.log.innerHTML = "";
-  for (const line of [...view.log].reverse()) {
+  el.log.replaceChildren();
+  const lines = view.log.length ? [...view.log].reverse() : [t("ledgerNoLog")];
+  for (const line of lines) {
     const item = document.createElement("li");
     item.textContent = line;
     el.log.append(item);
   }
 }
 
-function renderResultOverlay(view) {
-  if (view.status !== "game_over" || state.dismissedResultGameId === view.id) {
-    el.resultOverlay.classList.add("hidden");
+function resultDetails(view) {
+  let site = null;
+  let reason = view.reason;
+  switch (reason) {
+    case "Frodo reached Mordor.":
+      site = "mordor";
+      reason = t("resultFrodoArrived");
+      break;
+    case "Three Sauron characters reached the Shire.":
+      site = "shire";
+      reason = t("resultShireTaken");
+      break;
+    case "Frodo was defeated.":
+      site = view.lastEvents?.find(event => event.type === "defeat" && event.piece?.id === "frodo")?.locationBeforeDefeat;
+      reason = t("resultFrodoLost");
+      break;
+    case "Fellowship has no legal move.":
+    case "Sauron has no legal move.":
+      reason = t("resultNoMove", { side: sideLabel(enemyOf(view.winner)) });
+      break;
+  }
+  const move = view.lastEvents?.findLast(event => ["move", "specialMove", "retreat"].includes(event.type)) || view.lastAction;
+  const from = view.regions[move?.from];
+  const to = view.regions[move?.to];
+  return {
+    winner: t("resultWinner", { side: sideLabel(view.winner) }),
+    reason: reason || "",
+    site: view.regions[site] ? site : null,
+    march: from && to ? t("resultRoute", { from: regionName(from), to: regionName(to) }) : ""
+  };
+}
+
+function renderResultBoard(view, result) {
+  const legend = document.getElementById("mapDestination");
+  legend.hidden = Boolean(result && !result.site);
+  el.resultBoardBar.hidden = !result;
+  if (!result) return;
+  legend.textContent = t("resultSite");
+  el.resultBoardBar.dataset.winner = view.winner;
+  el.resultBoardTitle.textContent = t("resultBoardTitle");
+  el.resultBoardDetail.textContent = result.site
+    ? t("resultSiteDetail", { region: regionName(view.regions[result.site]) })
+    : result.march;
+  el.reviewResult.textContent = t("showResult");
+}
+
+function renderResultOverlay(view, result) {
+  if (!result || state.dismissedResultGameId === view.id) {
+    el.resultOverlay.close();
     return;
   }
-  const winner = sideLabel(view.winner);
-  if (state.mode === "online") {
-    const won = view.winner === view.viewer;
-    el.resultTitle.textContent = won ? t("victory") : t("defeat");
-    el.resultText.textContent = `${winner} ${t("victory")}. ${view.reason}`;
-    el.restartGame.textContent = t("restartRoom");
-  } else {
-    el.resultTitle.textContent = `${winner} ${t("victory")}`;
-    el.resultText.textContent = view.reason;
-    el.restartGame.textContent = t("newLocalGame");
+  el.resultOverlay.dataset.winner = view.winner;
+  el.resultWinner.textContent = result.winner;
+  el.resultVerdict.hidden = state.mode === "local" || !view.viewer;
+  el.resultVerdict.textContent = t(view.viewer === view.winner ? "victory" : "defeat");
+  el.resultTitle.textContent = t(view.winner === SIDES.FELLOWSHIP ? "resultDawn" : "resultShadow");
+  el.resultText.textContent = result.reason;
+  el.resultMapSummary.hidden = !result.site && !result.march;
+  el.resultSiteRow.hidden = !result.site;
+  el.resultSiteLabel.textContent = t("resultSite");
+  el.resultSite.textContent = result.site ? regionName(view.regions[result.site]) : "";
+  el.resultMarchRow.hidden = !result.march;
+  el.resultMarchLabel.textContent = t("resultMarch");
+  el.resultMarch.textContent = result.march;
+  el.resultMusterTitle.textContent = t("resultMuster");
+  el.resultMusterRows.replaceChildren(...[SIDES.FELLOWSHIP, SIDES.SAURON].map(side => resultMusterRow(view, side)));
+  el.closeResult.textContent = t("viewBoard");
+  el.restartGame.textContent = t(state.mode === "online" ? "restartRoom" : "resultRematch");
+  if (!el.resultOverlay.open) {
+    el.resultOverlay.showModal();
+    el.resultTitle.focus({ preventScroll: true });
   }
-  el.resultOverlay.classList.remove("hidden");
+}
+
+function resultMusterRow(view, side) {
+  const pieces = view.pieces.filter(piece => piece.side === side);
+  const alive = pieces.filter(piece => piece.alive).length;
+  const row = document.createElement("div");
+  row.className = `resultMusterRow ${side}`;
+  const term = document.createElement("dt");
+  term.textContent = sideLabel(side);
+  const tally = document.createElement("dd");
+  const marks = document.createElement("span");
+  marks.className = "resultMusterMarks";
+  marks.setAttribute("aria-hidden", "true");
+  for (let index = 0; index < pieces.length; index += 1) {
+    const mark = document.createElement("i");
+    mark.classList.toggle("standing", index < alive);
+    marks.append(mark);
+  }
+  const number = document.createElement("b");
+  number.textContent = `${alive} / ${pieces.length}`;
+  tally.append(marks, number);
+  row.append(term, tally);
+  return row;
 }
 
 async function submitAction(action) {
-  if (state.animatingMove || playbackActive()) return;
-  if (state.mode === "computer" && computerCanAct()) return;
+  if (state.animatingMove || playbackActive()) return false;
+  const isSetup = (state.mode === "online" ? state.online.game : state.localGame)?.status === "setup";
+  if (state.mode === "computer" && !isSetup && computerCanAct()) return false;
+  const room = state.online;
+  if (room && isSetup && state.pendingOnlineSetup?.code === room.code &&
+      state.pendingOnlineSetup.playerId === room.playerId) return false;
   state.selectedPiece = null;
   state.infoPieceId = null;
   state.infoCard = null;
@@ -1435,10 +2359,13 @@ async function submitAction(action) {
     const before = state.viewSide;
     const side = state.mode === "computer" ? state.computer.humanSide : state.viewSide;
     const result = applyAction(state.localGame, side, action);
-    if (!result.ok) return alert(result.error);
+    if (!result.ok) {
+      alert(result.error);
+      return false;
+    }
     if (state.mode === "computer") {
       render();
-      return;
+      return true;
     }
     const after = localWaitingSide() || state.localGame.turn;
     if (state.localGame.status !== "game_over" && before !== after) {
@@ -1446,17 +2373,38 @@ async function submitAction(action) {
     } else {
       render();
     }
-    return;
+    return true;
   }
-  const response = await fetch(`/api/rooms/${state.online.code}/actions`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ playerId: state.online.playerId, action })
-  });
-  const data = await response.json();
-  if (!response.ok) return alert(data.error);
-  state.online = data;
-  render();
+  if (isSetup) state.pendingOnlineSetup = room;
+  try {
+    const response = await fetch(`/api/rooms/${room.code}/actions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ playerId: room.playerId, action })
+    });
+    const data = await response.json();
+    if (!isCurrentRoom(room)) return false;
+    if (!response.ok) {
+      alert(data.error);
+      render();
+      return false;
+    }
+    if (data.version >= state.online.version) state.online = data;
+    render();
+    return true;
+  } catch {
+    if (isCurrentRoom(room)) {
+      alert(t("roomActionFailed"));
+      render();
+    }
+    return false;
+  } finally {
+    if (state.pendingOnlineSetup === room) state.pendingOnlineSetup = null;
+  }
+}
+
+function isCurrentRoom({ code, playerId }) {
+  return state.mode === "online" && state.online?.code === code && state.online.playerId === playerId;
 }
 
 function localWaitingSide() {
@@ -1472,11 +2420,17 @@ function showPass(side) {
   state.pendingViewSide = side;
   state.viewSide = null;
   state.selectedPiece = null;
+  state.infoPieceId = state.infoCard = state.ledgerCardId = null;
+  for (const details of [el.ledgerLosses, el.ledgerDiscards, el.ledgerLog]) details.open = false;
   el.overlayTitle.textContent = t("passTitle", { side: sideLabel(side) });
   el.overlayText.textContent = t("passText", { side: sideLabel(side) });
   el.confirmPass.textContent = t("enterView", { side: sideLabel(side) });
+  el.overlay.dataset.side = side;
+  el.overlay.dataset.phase = state.localGame.status;
+  el.app.inert = true;
   el.overlay.classList.remove("hidden");
   render();
+  el.confirmPass.focus({ preventScroll: true });
 }
 function localBattleWaitingSide() {
   const battle = state.localGame.battle;
@@ -1509,26 +2463,116 @@ function localBattlePieceId(side) {
 function enterCurrentLocalView() {
   state.viewSide = state.pendingViewSide || localWaitingSide() || state.localGame.turn;
   state.pendingViewSide = null;
-  el.overlay.classList.add("hidden");
+  hideHandoff();
   render();
+  const map = el.board.closest(".mapColumn");
+  if (state.localGame.status === "setup") focusTableElement(el.deploymentTitle);
+  else if (!el.duelOrders.hidden) focusTableElement(el.battleTitle);
+  else map.focus({ preventScroll: true });
+}
+
+function hideHandoff() {
+  el.overlay.classList.add("hidden");
+  el.app.inert = false;
 }
 
 el.confirmPass.addEventListener("click", enterCurrentLocalView);
 
-const SPECIAL_SETUP = {
-  fellowship: [
-    ["shadowfax", "Shadowfax"],
-    ["gandalfwhite", "Gandalf the White"],
-    ["kingrevealed", "A King Revealed"],
-    ["gwaihir", "Gwaihir the Windlord"]
-  ],
-  sauron: [
-    ["palantir", "Palantir"],
-    ["recall", "Recall to Mordor"],
-    ["darkmordor", "The Dark of Mordor"],
-    ["crebain", "Crebain of Dunland"]
-  ]
-};
+el.marchObjectives.addEventListener("click", event => {
+  const button = event.target.closest("[data-objective]");
+  if (!button) return;
+  const landmark = el.board.querySelector(`[data-region="${button.dataset.objective}"]`);
+  landmark?.focus({ preventScroll: true });
+  landmark?.scrollIntoView({ block: "nearest" });
+});
+
+function focusTableElement(target) {
+  target?.focus({ preventScroll: true });
+  target?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+el.tacticsTab.addEventListener("click", event => {
+  if (el.duelOrders.hidden) return;
+  event.preventDefault();
+  focusTableElement(el.battleTitle);
+});
+
+el.combatSection.addEventListener("keydown", event => {
+  const view = safePassView(currentView());
+  const choice = duelCardChoice(view);
+  if (event.key !== "Escape" || !choice || !state.infoCard || pendingDuelCard(view, choice)) return;
+  const selected = handButton(state.infoCard.id);
+  state.infoCard = null;
+  updateHandSelection();
+  renderCardInfo(view, choice);
+  focusTableElement(selected);
+});
+
+el.mapInspect.addEventListener("click", () => focusTableElement(el.characterTitle));
+el.locateCharacter.addEventListener("click", () => {
+  const piece = el.board.querySelector(`.piece[data-piece="${CSS.escape(state.infoPieceId)}"]`);
+  focusTableElement(piece);
+});
+
+el.deploymentNext.addEventListener("click", () => {
+  const targets = {
+    map: el.board.querySelector(".setupDestination"),
+    cards: el.deploymentOrdersTitle,
+    ready: el.setupReady,
+    edit: el.setupEdit
+  };
+  focusTableElement(targets[el.deploymentNext.dataset.target]);
+});
+
+el.deploymentBackToRoster.addEventListener("click", () => {
+  focusTableElement(el.deploymentRoster.querySelector(".inReserve"));
+});
+
+el.deploymentStage.closest(".mapColumn").addEventListener("keydown", event => {
+  if (el.deploymentStage.hidden || !state.selectedPiece || event.key !== "Escape") return;
+  const id = state.selectedPiece;
+  state.selectedPiece = null;
+  render();
+  focusTableElement(el.deploymentRoster.querySelector(`[data-piece="${CSS.escape(id)}"]`));
+  event.preventDefault();
+});
+
+el.board.addEventListener("keydown", event => {
+  const targets = [...el.board.querySelectorAll(".marchTarget, .setupDestination")];
+  if (!targets.length) return;
+  if (event.key === "Escape" && el.deploymentStage.hidden) {
+    const selected = el.board.querySelector(".marchMovable[aria-pressed='true']");
+    state.selectedPiece = null;
+    selected?.focus({ preventScroll: true });
+    render();
+    event.preventDefault();
+    return;
+  }
+  const index = targets.indexOf(event.target);
+  const direction = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+  if (index < 0 || !direction) return;
+  targets[(index + direction + targets.length) % targets.length].focus();
+  event.preventDefault();
+});
+
+el.setupRandom.addEventListener("click", () => submitAction({ type: "randomizeSetupPieces" }));
+el.setupClear.addEventListener("click", () => submitAction({ type: "clearSetupPlacements" }));
+el.deploymentRemove.addEventListener("click", async () => {
+  const pieceId = state.selectedPiece;
+  if (await submitAction({ type: "clearSetupPiece", pieceId })) {
+    focusTableElement(el.deploymentRoster.querySelector(`[data-piece="${CSS.escape(pieceId)}"]`));
+  }
+});
+el.setupReady.addEventListener("click", async () => {
+  if (await submitAction({ type: "readySetup" }) && !el.deploymentOrders.hidden && !el.setupEdit.hidden) {
+    focusTableElement(el.setupEdit);
+  }
+});
+el.setupEdit.addEventListener("click", async () => {
+  if (await submitAction({ type: "unreadySetup" }) && !el.deploymentOrders.hidden && !el.setupReady.hidden) {
+    focusTableElement(el.setupReady);
+  }
+});
 
 function roomStorageKey(code) {
   return `lotr-room-${code}`;
@@ -1614,20 +2658,36 @@ el.coverCreateRoom.addEventListener("click", () => {
 });
 
 el.coverJoinRoom.addEventListener("click", () => {
-  el.roomInput.value = el.coverRoomInput.value;
-  joinOnlineRoom();
+  joinOnlineRoom(el.coverRoomInput);
 });
 
-el.coverRoomInput.addEventListener("input", () => {
-  el.roomInput.value = el.coverRoomInput.value;
-});
-
-el.coverRoomInput.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") joinOnlineRoom();
-});
+for (const [input, other] of [[el.coverRoomInput, el.roomInput], [el.roomInput, el.coverRoomInput]]) {
+  input.addEventListener("input", () => {
+    other.value = input.value;
+    if (!state.pendingRoomEntry) state.roomEntryMessage = "";
+    renderRoomEntry();
+  });
+  input.addEventListener("keydown", event => {
+    if (event.key === "Enter" && !event.isComposing) joinOnlineRoom(input);
+  });
+}
 
 function enterGame() {
   state.coverVisible = false;
+  state.roomPoll?.abort();
+  state.roomPoll = null;
+  state.pendingRoomEntry = null;
+  state.roomEntryMessage = "";
+  state.pendingRoomSeat = null;
+  state.roomSeatConflict = null;
+  state.roomSeatMessage = "";
+  state.roomCopyMessage = "";
+  state.roomSyncMessage = "";
+  el.roomBriefing.open = false;
+  el.matchMenu.open = false;
+  hideHandoff();
+  el.resultOverlay.close();
+  window.scrollTo(0, 0);
 }
 
 function startLocalGame() {
@@ -1642,7 +2702,6 @@ function startLocalGame() {
   state.pendingViewSide = null;
   state.selectedPiece = null;
   state.dismissedResultGameId = null;
-  el.resultOverlay.classList.add("hidden");
   render();
   showPass(state.localGame.turn);
 }
@@ -1659,8 +2718,6 @@ function startComputerGame(humanSide = null) {
   state.selectedPiece = null;
   state.dismissedResultGameId = null;
   clearComputerTimer();
-  el.overlay.classList.add("hidden");
-  el.resultOverlay.classList.add("hidden");
   render();
 }
 
@@ -1675,51 +2732,93 @@ el.createRoom.addEventListener("click", () => {
   createOnlineRoom();
 });
 
-async function createOnlineRoom() {
-  clearEventPlayback();
-  clearComputerTimer();
-  const response = await fetch("/api/rooms", {
-    method: "POST"
-  });
-  state.online = await response.json();
-  enterGame();
-  state.mode = "online";
-  state.computer = null;
-  rememberRoomPlayer(state.online.code, state.online.playerId);
-  render();
-  pollRoom();
+function createOnlineRoom() {
+  openOnlineRoom("/api/rooms");
 }
 
 el.joinRoom.addEventListener("click", () => {
-  joinOnlineRoom();
+  joinOnlineRoom(el.roomInput);
 });
 
-async function joinOnlineRoom() {
-  clearEventPlayback();
-  clearComputerTimer();
-  const code = el.roomInput.value.trim().toUpperCase();
-  if (!code) return;
+function joinOnlineRoom(input) {
+  if (state.pendingRoomEntry) return;
+  const code = input.value.trim().toUpperCase();
+  if (!ROOM_CODE.test(code)) {
+    state.roomEntryMessage = "roomInvalidCode";
+    renderRoomEntry();
+    input.focus();
+    return;
+  }
   const knownPlayer = getRememberedRoomPlayer(code);
-  const response = await fetch(`/api/rooms/${code}/join`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ playerId: knownPlayer })
-  });
-  const data = await response.json();
-  if (!response.ok) return alert(data.error);
-  state.online = data;
-  enterGame();
-  state.mode = "online";
-  state.computer = null;
-  rememberRoomPlayer(code, data.playerId);
-  render();
-  pollRoom();
+  openOnlineRoom(`/api/rooms/${code}/join`, { playerId: knownPlayer });
 }
 
-el.closeResult.addEventListener("click", () => {
+async function openOnlineRoom(path, body) {
+  if (state.pendingRoomEntry) return;
+  const request = { method: "POST" };
+  if (body) {
+    request.headers = { "content-type": "application/json" };
+    request.body = JSON.stringify(body);
+  }
+  state.pendingRoomEntry = request;
+  state.roomEntryMessage = body ? "roomJoining" : "roomCreating";
+  renderRoomEntry();
+  try {
+    const response = await fetch(path, request);
+    if (state.pendingRoomEntry !== request) return;
+    if (!response.ok) {
+      state.roomEntryMessage = response.status === 404 && body ? "roomNotFound" : response.status === 409 && body ? "roomFull" : "roomEntryFailed";
+      return;
+    }
+    const data = await response.json();
+    if (state.pendingRoomEntry !== request) return;
+    rememberRoomPlayer(data.code, data.playerId);
+    clearEventPlayback();
+    clearComputerTimer();
+    enterGame();
+    state.mode = "online";
+    state.online = data;
+    state.computer = null;
+    state.selectedPiece = state.infoPieceId = state.infoCard = null;
+    state.dismissedResultGameId = null;
+    el.roomInput.value = data.code;
+    render();
+    if (el.roomLobby.hidden) {
+      focusTableElement(data.game.status === "setup" ? el.deploymentTitle : document.querySelector("#mapTitle"));
+    } else if (document.activeElement !== el.roomLobbyTitle) {
+      focusTableElement(el.roomLobbyTitle);
+    }
+    pollRoom();
+  } catch {
+    if (state.pendingRoomEntry === request) state.roomEntryMessage = "roomEntryFailed";
+  } finally {
+    if (state.pendingRoomEntry === request) {
+      state.pendingRoomEntry = null;
+      renderRoomEntry();
+    }
+  }
+}
+
+function closeResult() {
   const view = currentView();
   state.dismissedResultGameId = view.id;
-  el.resultOverlay.classList.add("hidden");
+  el.resultOverlay.close();
+  const site = el.board.querySelector(".resultRegion");
+  const target = site || el.reviewResult;
+  target.focus({ preventScroll: true });
+  target.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+
+el.closeResult.addEventListener("click", closeResult);
+el.resultOverlay.addEventListener("cancel", event => {
+  event.preventDefault();
+  closeResult();
+});
+el.reviewResult.addEventListener("click", () => {
+  const view = currentView();
+  if (view.status !== "game_over" || playbackActive()) return;
+  state.dismissedResultGameId = null;
+  renderResultOverlay(view, resultDetails(view));
 });
 
 async function restartCurrentGame() {
@@ -1741,31 +2840,45 @@ async function restartCurrentGame() {
   state.online = data;
   state.selectedPiece = null;
   state.dismissedResultGameId = null;
-  el.resultOverlay.classList.add("hidden");
   render();
 }
 
 el.restartGame.addEventListener("click", restartCurrentGame);
 
 async function pollRoom() {
-  if (state.polling) return;
-  state.polling = true;
-  while (state.mode === "online" && state.online) {
+  if (state.roomPoll) return;
+  const controller = new AbortController();
+  const { signal } = controller;
+  state.roomPoll = controller;
+  while (!signal.aborted && state.mode === "online" && state.online) {
     const code = state.online.code;
     const playerId = state.online.playerId;
     const version = state.online.version;
     try {
-      const response = await fetch(`/api/rooms/${code}?playerId=${playerId}&since=${version}`);
+      const response = await fetch(`/api/rooms/${code}?playerId=${playerId}&since=${version}`, { signal });
+      if (signal.aborted || !isCurrentRoom({ code, playerId })) continue;
+      if (response.status === 403 || response.status === 404) {
+        state.roomSyncMessage = "roomUnavailable";
+        render();
+        break;
+      }
+      if (!response.ok) throw new Error("Room sync failed");
       const data = await response.json();
-      if (response.ok && state.mode === "online" && state.online?.code === code && state.online?.playerId === playerId) {
+      if (!signal.aborted && isCurrentRoom({ code, playerId }) && data.version >= state.online.version) {
+        state.roomSyncMessage = "";
         state.online = data;
         render();
       }
     } catch {
+      if (signal.aborted) break;
+      if (isCurrentRoom({ code, playerId }) && state.roomSyncMessage !== "roomReconnecting") {
+        state.roomSyncMessage = "roomReconnecting";
+        render();
+      }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
   }
-  state.polling = false;
+  if (state.roomPoll === controller) state.roomPoll = null;
 }
 
 function computerCanAct() {
@@ -1872,5 +2985,12 @@ async function fallbackComputerAction(game, side, difficulty) {
 el.viewFellowship.hidden = true;
 el.viewSauron.hidden = true;
 initLanguageSelect();
+if (ROOM_CODE.test(inviteCode)) {
+  el.roomInput.value = inviteCode;
+  const coverRoom = el.coverInvite.parentElement;
+  el.coverScreen.querySelector(".coverActions").before(coverRoom);
+  coverRoom.append(el.coverCreateRoom);
+  coverRoom.classList.add("invitedRoom");
+}
 state.viewSide = state.localGame.turn;
 render();

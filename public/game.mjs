@@ -1729,6 +1729,7 @@ function resolveBattle(game) {
   game.log.push(`Revealed: Fellowship ${battle.cards.fellowship.name}, Sauron ${battle.cards.sauron.name}.`);
   recordEvent(game, {
     type: "cardReveal",
+    region: battle.region,
     cards: {
       [SIDES.FELLOWSHIP]: battle.cards.fellowship,
       [SIDES.SAURON]: battle.cards.sauron

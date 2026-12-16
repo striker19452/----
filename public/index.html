@@ -24,10 +24,12 @@
         </label>
         <div class="coverRoom">
           <button id="coverCreateRoom">Create Room</button>
+          <p id="coverInvite" class="coverInvite" hidden></p>
           <div class="coverJoin">
-            <input id="coverRoomInput" maxlength="5" placeholder="Room" />
+            <input id="coverRoomInput" maxlength="5" placeholder="Room" autocomplete="off" autocapitalize="characters" spellcheck="false" />
             <button id="coverJoinRoom">Join</button>
           </div>
+          <p id="coverRoomFeedback" class="roomEntryFeedback" role="status"></p>
         </div>
         <div class="coverFooter">
           <select id="coverLanguageSelect" aria-label="Language"></select>
@@ -45,72 +47,248 @@
           </div>
           <p id="statusText">Local two-player</p>
         </div>
-        <div class="controls">
-          <select id="languageSelect" aria-label="Language"></select>
-          <select id="difficultySelect" aria-label="AI Difficulty"></select>
-          <button id="newLocal">New Local Game</button>
-          <button id="computerFellowship">Vs CPU: Fellowship</button>
-          <button id="computerSauron">Vs CPU: Sauron</button>
-          <button id="createRoom">Create Room</button>
-          <input id="roomInput" maxlength="5" placeholder="Room" />
-          <button id="joinRoom">Join</button>
-        </div>
+        <details class="matchMenu">
+          <summary id="matchSettings">Match settings</summary>
+          <div class="controls">
+            <select id="languageSelect" aria-label="Language"></select>
+            <select id="difficultySelect" aria-label="AI Difficulty"></select>
+            <button id="newLocal">New Local Game</button>
+            <button id="computerFellowship">Vs CPU: Fellowship</button>
+            <button id="computerSauron">Vs CPU: Sauron</button>
+            <button id="createRoom">Create Room</button>
+            <input id="roomInput" maxlength="5" placeholder="Room" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+            <button id="joinRoom">Join</button>
+            <p id="roomFeedback" class="roomEntryFeedback" role="status"></p>
+          </div>
+        </details>
       </header>
+      <section id="roomLobby" class="roomLobby" aria-labelledby="roomLobbyTitle" hidden>
+        <div class="roomLandscape" aria-hidden="true"></div>
+        <div class="roomPage">
+          <header class="roomHeading">
+            <h2 id="roomLobbyTitle" tabindex="-1"></h2>
+            <p id="roomLobbyDetail" role="status"></p>
+          </header>
+          <div class="roomSeats" role="group" aria-labelledby="roomLobbyTitle">
+            <button type="button" data-side="fellowship" class="roomSeat">
+              <span class="roomSeatArt" aria-hidden="true"></span>
+              <strong></strong>
+              <span class="roomSeatStatus"></span>
+            </button>
+            <button type="button" data-side="sauron" class="roomSeat">
+              <span class="roomSeatArt" aria-hidden="true"></span>
+              <strong></strong>
+              <span class="roomSeatStatus"></span>
+            </button>
+          </div>
+          <p id="roomSeatFeedback" class="roomEntryFeedback" role="status"></p>
+          <div id="roomInvite" class="roomInvite">
+            <div class="roomInviteCode">
+              <span id="roomCodeLabel"></span>
+              <strong id="roomCode"></strong>
+            </div>
+            <button type="button" id="copyRoomInvite"></button>
+            <p id="roomCopyFeedback" class="roomEntryFeedback" role="status"></p>
+          </div>
+          <details id="roomBriefing" class="roomBriefing" hidden>
+            <summary id="roomBriefingTitle"></summary>
+            <dl id="roomBriefingCards"></dl>
+          </details>
+        </div>
+      </section>
       <section id="turnBanner" class="turnBanner" aria-live="polite"></section>
 
       <section class="table">
-        <aside class="panel">
+        <section id="battlefield" class="mapColumn" aria-labelledby="mapTitle" tabindex="-1">
+          <header class="mapHeader">
+            <h2 id="mapTitle" tabindex="-1">Battlefield</h2>
+            <div class="mapLegend">
+              <span class="legendMountain" id="mapMountain">Mountains</span>
+              <span class="legendDestination" id="mapDestination">Legal destination</span>
+              <span class="legendMarch" id="mapMarch" hidden></span>
+              <span class="legendEncounter" id="mapEncounter" hidden></span>
+              <span class="legendPassage" id="mapPassage" hidden></span>
+            </div>
+            <button type="button" id="mapInspect" class="mapInspect" aria-controls="characterInfo" hidden></button>
+          </header>
+          <div id="marchObjectives" class="marchObjectives" hidden>
+            <button type="button" class="marchObjective" data-objective="mordor" data-side="fellowship">
+              <span class="objectiveName"></span>
+              <span class="objectiveDetail"></span>
+            </button>
+            <button type="button" class="marchObjective" data-objective="shire" data-side="sauron">
+              <span class="objectiveName"></span>
+              <span class="objectiveDetail"></span>
+            </button>
+          </div>
+          <div id="resultBoardBar" class="resultBoardBar" hidden>
+            <div>
+              <strong id="resultBoardTitle"></strong>
+              <span id="resultBoardDetail"></span>
+            </div>
+            <button id="reviewResult" type="button">View Chronicle</button>
+          </div>
+          <section id="deploymentStage" class="deploymentStage" aria-labelledby="deploymentTitle" hidden>
+            <header class="deploymentHeader">
+              <h3 id="deploymentTitle" tabindex="-1"></h3>
+              <p id="deploymentPrivacy"></p>
+            </header>
+            <div class="deploymentProgress">
+              <div>
+                <label for="deploymentPieceMeter" id="deploymentPieceCount"></label>
+                <progress id="deploymentPieceMeter" value="0"></progress>
+              </div>
+              <div>
+                <label for="deploymentCardMeter" id="deploymentCardCount"></label>
+                <progress id="deploymentCardMeter" value="0"></progress>
+              </div>
+            </div>
+            <div id="deploymentRoster" class="deploymentRoster"></div>
+            <div id="setupActions" class="setupActions">
+              <button type="button" id="setupRandom"></button>
+              <button type="button" id="setupClear"></button>
+              <button type="button" id="deploymentRemove" hidden></button>
+            </div>
+            <div class="deploymentGuide">
+              <p id="deploymentOrder" aria-live="polite"></p>
+              <button type="button" id="deploymentNext" hidden></button>
+            </div>
+          </section>
+          <section id="duelStage" class="duelStage" aria-labelledby="duelTitle" hidden>
+            <header class="duelHeading">
+              <h3 id="duelTitle"></h3>
+              <p id="duelCaption" hidden></p>
+            </header>
+            <div id="duelLineup" class="duelLineup"></div>
+          </section>
+          <section id="duelOrders" class="duelOrders" aria-labelledby="battleTitle" hidden>
+            <h3 id="battleTitle" tabindex="-1" aria-live="polite">Battle</h3>
+            <div id="battle" class="battleBox"></div>
+          </section>
+          <div class="boardFrame">
+            <picture hidden>
+              <source media="(max-width: 700px)" srcset="/assets/field-atlas-portrait.webp" />
+              <img id="atlasIllustration" src="/assets/field-atlas.webp" alt="" decoding="async" />
+            </picture>
+            <canvas id="atlasArt" class="atlasArt" aria-hidden="true"></canvas>
+            <section id="board" class="board" aria-labelledby="mapTitle"></section>
+          </div>
+        </section>
+
+        <section id="deploymentOrders" class="deploymentOrders" aria-labelledby="deploymentOrdersTitle" tabindex="-1" hidden>
+          <header>
+            <h2 id="deploymentOrdersTitle" tabindex="-1"></h2>
+            <p id="deploymentCardHint"></p>
+          </header>
+          <div id="deploymentCards" class="setupCards" role="group" aria-labelledby="deploymentOrdersTitle" aria-describedby="deploymentCardHint"></div>
+          <div class="deploymentOpponent">
+            <p id="deploymentOpponentState" aria-live="polite"></p>
+            <p id="deploymentOpponentCards" hidden></p>
+          </div>
+          <footer class="deploymentConfirm">
+            <p id="deploymentReadyHint"></p>
+            <button type="button" id="deploymentBackToRoster" hidden></button>
+            <button type="button" id="setupReady" aria-describedby="deploymentReadyHint"></button>
+            <button type="button" id="setupEdit"></button>
+          </footer>
+        </section>
+
+        <aside id="tactics" class="panel commandPanel" tabindex="-1">
           <div class="sideSwitch">
             <button id="viewFellowship">Local: Fellowship</button>
             <button id="viewSauron">Local: Sauron</button>
           </div>
+          <div id="combatReserve">
+            <section id="combatSection" class="combatSection" aria-labelledby="handTitle" hidden>
+              <h2 id="handTitle">Combat Cards</h2>
+              <div id="hand" class="hand"></div>
+              <h3 id="cardInfoTitle" class="visuallyHidden">Card</h3>
+              <div id="cardInfo" class="cardInfo" aria-labelledby="cardInfoTitle"></div>
+            </section>
+          </div>
           <h2 id="specialsTitle">Special Cards</h2>
           <div id="specials" class="specials"></div>
-          <h2 id="handTitle">Combat Cards</h2>
-          <div id="hand" class="hand"></div>
-          <h2 id="cardInfoTitle">Card</h2>
-          <div id="cardInfo" class="cardInfo"></div>
-          <h2 id="battleTitle">Battle</h2>
-          <div id="battle" class="battleBox"></div>
         </aside>
 
-        <section id="board" class="board" aria-label="Game board"></section>
-
-        <aside class="panel">
-          <h2 id="characterTitle">Character</h2>
-          <div id="characterInfo" class="characterInfo"></div>
-          <h2 id="defeatedTitle">Defeated</h2>
-          <div id="defeatedPieces" class="defeatedPieces"></div>
-          <details class="quickRef" open>
+        <aside id="reference" class="panel referencePanel" tabindex="-1" aria-labelledby="ledgerTitle">
+          <header class="ledgerCover">
+            <h2 id="ledgerTitle">Field Ledger</h2>
+          </header>
+          <div id="ledgerReport" class="ledgerReport" hidden>
+            <ul id="ledgerOverview" class="ledgerOverview"></ul>
+            <p id="ledgerDispatch" class="ledgerDispatch" hidden></p>
+          </div>
+          <section class="ledgerCharacter" aria-labelledby="characterTitle">
+            <h3 id="characterTitle" tabindex="-1">Character</h3>
+            <div id="characterInfo" class="characterInfo"></div>
+            <button type="button" id="locateCharacter" hidden></button>
+          </section>
+          <details id="ledgerLosses" class="ledgerSection" hidden>
+            <summary><span id="defeatedTitle">Defeated</span><span class="ledgerTotal" id="defeatedTotal"></span></summary>
+            <div id="defeatedPieces" class="defeatedPieces"></div>
+          </details>
+          <details id="ledgerDiscards" class="ledgerSection" hidden>
+            <summary><span id="discardsTitle">Discards</span><span class="ledgerTotal" id="discardsTotal"></span></summary>
+            <div id="discardInfo" class="discardInfo" role="status" hidden></div>
+            <div id="discards" class="discardBox"></div>
+            <p class="discardHint" id="discardHint"></p>
+          </details>
+          <details id="ledgerLog" class="ledgerSection" hidden>
+            <summary id="logTitle">Log</summary>
+            <ol id="log" class="log"></ol>
+          </details>
+          <details class="ledgerSection quickRef">
             <summary id="quickRefTitle">Quick Reference</summary>
             <div id="quickRefBody" class="quickRefBody"></div>
           </details>
-          <h2 id="discardsTitle">Discards</h2>
-          <div id="discards" class="discardBox"></div>
-          <h2 id="logTitle">Log</h2>
-          <ol id="log" class="log"></ol>
         </aside>
       </section>
+      <nav class="tableNav" aria-label="Table sections">
+        <a id="mapTab" href="#battlefield">Map</a>
+        <a id="tacticsTab" href="#tactics">Orders</a>
+        <a id="referenceTab" href="#reference">Reference</a>
+      </nav>
     </main>
 
-    <div id="passOverlay" class="overlay hidden">
-      <div class="overlayBox">
+    <div id="passOverlay" class="overlay handoffOverlay hidden" role="dialog" aria-modal="true" aria-labelledby="overlayTitle" aria-describedby="overlayText">
+      <div class="overlayBox handoffBox">
+        <span class="handoffSeal" aria-hidden="true"></span>
         <h2 id="overlayTitle">Switch Player</h2>
         <p id="overlayText">Pass the device to the next player before entering the private view.</p>
         <button id="confirmPass">Enter View</button>
       </div>
     </div>
 
-    <div id="resultOverlay" class="overlay hidden">
-      <div class="overlayBox resultBox">
-        <h2 id="resultTitle">Game Over</h2>
-        <p id="resultText"></p>
-        <div class="overlayActions">
-          <button id="restartGame" class="primary">Restart</button>
-          <button id="closeResult">View Board</button>
+    <dialog id="resultOverlay" class="resultDialog" aria-labelledby="resultTitle" aria-describedby="resultText">
+      <div class="resultFolio">
+        <div class="resultPlate" aria-hidden="true"></div>
+        <div class="resultPage">
+          <header class="resultHeader">
+            <p class="resultWinner"><span id="resultWinner"></span><span id="resultVerdict" hidden></span></p>
+            <h2 id="resultTitle" tabindex="-1">Game Over</h2>
+            <p id="resultText"></p>
+          </header>
+          <dl id="resultMapSummary" class="resultMapSummary">
+            <div id="resultSiteRow" hidden>
+              <dt id="resultSiteLabel"></dt>
+              <dd id="resultSite"></dd>
+            </div>
+            <div id="resultMarchRow" hidden>
+              <dt id="resultMarchLabel"></dt>
+              <dd id="resultMarch"></dd>
+            </div>
+          </dl>
+          <section class="resultMuster" aria-labelledby="resultMusterTitle">
+            <h3 id="resultMusterTitle">Surviving Company</h3>
+            <dl id="resultMusterRows"></dl>
+          </section>
+          <div class="resultActions">
+            <button id="closeResult" type="button">View Board</button>
+            <button id="restartGame" type="button">Rematch</button>
+          </div>
         </div>
       </div>
-    </div>
+    </dialog>
 
     <script type="module" src="/client.js"></script>
   </body>

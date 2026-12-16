@@ -2164,9 +2164,11 @@ for (const pieceId of ["balrog", "shelob", "witchking"]) {
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "move", pieceId: "frodo", to: "fangorn" }).ok, true);
   assert.equal(applyAction(game, SIDES.FELLOWSHIP, { type: "playCard", cardId: "f1" }).ok, true);
   assert.equal(applyAction(game, SIDES.SAURON, { type: "playCard", cardId: "s1" }).ok, true);
-  assert.ok(game.lastEvents.some((event) => event.type === "cardReveal"));
   assert.ok(game.lastEvents.some((event) => event.type === "battleResult"));
-  assert.ok(getPrivateView(game, SIDES.FELLOWSHIP).lastEvents.some((event) => event.type === "cardReveal"));
+  for (const side of Object.values(SIDES)) {
+    const reveal = getPrivateView(game, side).lastEvents.find((event) => event.type === "cardReveal");
+    assert.equal(reveal?.region, "fangorn");
+  }
 }
 
 {
